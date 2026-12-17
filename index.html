@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Janela de Transferências</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--card2:#1f232c;--tx:#e9ecf3;--mut:#8d95a8;--ac:#3ddc84;--ac2:#4aa3ff;--warn:#ffb020;--bad:#ff5d5d;--bd:#2a2f3b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:84px}
+h1,h2,h3{margin:0}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 14px;display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;flex:1}
+.chip{background:var(--card2);border:1px solid var(--bd);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--tx)}
+.banner{margin:10px 14px 0;padding:10px 12px;border-radius:12px;font-size:14px}
+.banner.on{background:#10301f;border:1px solid #1f6b43;color:#b8f5d3}
+.banner.off{background:#2a2312;border:1px solid #6b5420;color:#ffe2a0}
+.banner.demo{background:#1a2338;border:1px solid #2f4a82;color:#b9d0ff;margin-top:8px}
+main{padding:10px 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin:10px 0}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.row:last-child{border-bottom:0}
+.row .pl{flex:1;min-width:0}
+.row .pl b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .pl small{display:block}
+small,.mut{color:var(--mut);font-size:12.5px}
+.ovr{background:var(--card2);border-radius:8px;padding:4px 8px;font-weight:700;min-width:34px;text-align:center}
+.r{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+button,select,input{font:inherit;color:var(--tx)}
+button{background:var(--ac2);color:#06121f;border:0;border-radius:10px;padding:8px 12px;font-weight:600}
+button.sec{background:var(--card2);color:var(--tx);border:1px solid var(--bd)}
+button.ok{background:var(--ac)}
+button.bad{background:var(--bad);color:#2a0606}
+button:disabled{opacity:.45}
+select,input{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:9px 10px;width:100%}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.filters .full{grid-column:1/3}
+nav{position:fixed;left:0;right:0;bottom:0;background:#12151b;border-top:1px solid var(--bd);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:12px 2px;font-size:12.5px;position:relative}
+nav button.on{color:var(--ac)}
+.badge{position:absolute;top:6px;right:14%;background:var(--bad);color:#fff;border-radius:999px;font-size:11px;padding:1px 6px}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:12px;background:var(--card2);color:var(--mut)}
+.tag.enviada,.tag.contraproposta,.tag.vence{background:#2a2312;color:#ffd27a}
+.tag.aceita,.tag.aplicada,.tag.ativo{background:#10301f;color:#9ff0c2}
+.tag.recusada,.tag.cancelada,.tag.expirada,.tag.devolucao{background:#331616;color:#ffb0b0}
+.overlay{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;overflow:auto;padding:16px;border:1px solid var(--bd)}
+.sheet h3{margin-bottom:6px}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.login{min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;max-width:420px;margin:auto}
+.login button{padding:16px;font-size:18px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;background:#222833;border:1px solid var(--bd);padding:10px 14px;border-radius:12px;z-index:30;max-width:90%}
+.empty{color:var(--mut);text-align:center;padding:24px 8px}
+.sec-t{margin:16px 0 4px;font-size:12.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.money{font-size:22px;font-weight:700;margin:6px 0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,getDoc,setDoc,updateDoc,addDoc,onSnapshot,runTransaction,writeBatch,increment} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* ============ Firebase ============ */
+const firebaseConfig={
+  apiKey:"AIzaSyDBtjOOYjUjp9Kn7hjmJrqQq2_VEsMvvtc",
+  authDomain:"login-1a197.firebaseapp.com",
+  projectId:"login-1a197",
+  storageBucket:"login-1a197.firebasestorage.app",
+  messagingSenderId:"769558091286",
+  appId:"1:769558091286:web:7e13b0b74ebf76ddd78737"
+};
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+
+/* ============ Constantes ============ */
+const PESSOAS={
+  neno:{nome:'Neno',email:'neno@janela.app'},
+  kazimiro:{nome:'Kazimiro',email:'kazimiro@janela.app'},
+  keirrison:{nome:'Keirrison',email:'keirrison@janela.app'}
+};
+const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
+const MESES=[1,3,5,7,9,11], DUR=10;
+const DEF={forcar:null,janelaExtraId:null,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
+const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
+
+/* ============ Estado ============ */
+const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},tab:'mercado',f:{q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:''}};
+let BJ=new Map(), BC={}, ROST={}, unsubs=[];
+const A={};
+
+/* ============ Utilitários ============ */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>{v=Math.round(v||0);const a=Math.abs(v);if(a>=1e6)return '€'+(v/1e6).toFixed(v%1e6===0?0:1).replace('.',',')+' mi';if(a>=1e3)return '€'+Math.round(v/1e3)+' mil';return '€'+v;};
+const dt=ms=>new Date(ms).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+const cn=id=>id==='livres'?'Livre':(S.clubes[id]?.nome||BC[id]?.nome||String(id));
+const eff=pid=>S.ov[pid]?.clubeId??BJ.get(+pid)?.c;
+const meusClubes=()=>Object.values(S.clubes).filter(c=>c.dono===S.pessoa).sort((a,b)=>a.nome.localeCompare(b.nome));
+const clubeMeu=id=>S.clubes[id]?.dono===S.pessoa;
+function buildRoster(){ROST={};if(!S.base)return;for(const p of S.base.jogadores){const c=eff(p.id);(ROST[c]??=[]).push(p);}}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),4000);}
+function modal(html){$('#modal').innerHTML=`<div class="overlay"><div class="sheet">${html}</div></div>`;}
+function fechar(){$('#modal').innerHTML='';}
+
+/* ============ Janela ============ */
+function janelaInfo(){
+  const n=new Date(),y=n.getFullYear(),m=n.getMonth()+1,d=n.getDate();
+  const lastM=MESES.includes(m)?m:m-1;
+  const idx=y*6+Math.floor((lastM-1)/2);
+  const calId=`${y}-${String(lastM).padStart(2,'0')}`;
+  const cal=MESES.includes(m)&&d<=DUR;
+  const f=S.cfg.forcar;
+  let aberta=cal,id=calId;
+  if(f==='aberta'){aberta=true;if(!cal)id=S.cfg.janelaExtraId||('extra-'+n.toISOString().slice(0,10));}
+  if(f==='fechada')aberta=false;
+  const nm=MESES.find(x=>x>m);
+  const prox=nm?`01/${String(nm).padStart(2,'0')}/${y}`:`01/01/${y+1}`;
+  const fimTxt=(f==='aberta'&&!cal)?'o admin fechar':`${String(DUR).padStart(2,'0')}/${String(lastM).padStart(2,'0')}`;
+  return {aberta,id,idx,fimTxt,prox};
+}
+function propStatus(p){
+  if((p.status==='enviada'||p.status==='contraproposta')&&Date.now()-p.criadoMs>S.cfg.validadeDias*864e5)return 'expirada';
+  return p.status;
+}
+function empStatus(e){
+  if(e.status!=='ativo')return 'encerrado';
+  const fim=e.idxInicio+e.duracao,J=janelaInfo();
+  if(J.idx>=fim)return 'devolucao';
+  if(J.idx===fim-1)return 'vence';
+  return 'ativo';
+}
+const EMP_TXT={ativo:'ativo',vence:'vence em breve',devolucao:'devolução pendente',encerrado:'encerrado'};
+
+/* ============ Avisos ============ */
+function avisos(){
+  const out=[],me=S.pessoa;
+  for(const p of S.props){
+    const st=propStatus(p);
+    if(st==='enviada'&&clubeMeu(p.deId))out.push({k:'prop',t:`${cn(p.paraId)} propôs por ${p.jogadorNome}`});
+    if(st==='contraproposta'&&clubeMeu(p.paraId))out.push({k:'prop',t:`${cn(p.deId)} pediu ${p.trocaNome} em troca de ${p.jogadorNome}`});
+  }
+  for(const e of S.emps){
+    const st=empStatus(e);
+    if((st==='vence'||st==='devolucao')&&(me==='neno'||clubeMeu(e.deId)||clubeMeu(e.paraId)))
+      out.push({k:'emp',t:`Empréstimo de ${e.jogadorNome}: ${EMP_TXT[st]}`});
+  }
+  if(me==='neno'){const n=S.transf.filter(t=>!t.aplicada).length;if(n)out.push({k:'opf',t:`${n} transferência(s) pendente(s) no OPF`,n});}
+  return out;
+}
+
+/* ============ Regras de negócio ============ */
+function validarLimites(p,J){
+  const mx=S.cfg.elencoMax,mn=S.cfg.elencoMin;
+  const nB=(ROST[p.paraId]||[]).length+1-(p.trocaId?1:0);
+  if(nB>mx)throw new Error(`O elenco do comprador passaria de ${mx} jogadores.`);
+  if(p.deId!=='livres'){
+    const nS=(ROST[p.deId]||[]).length-1+(p.trocaId?1:0);
+    if(nS<mn)throw new Error(`O clube vendedor ficaria com menos de ${mn} jogadores.`);
+  }
+  const tr=S.transf.filter(t=>t.janelaId===J.id&&(t.tipo==='compra'||t.tipo==='emprestimo'));
+  if(tr.filter(t=>t.paraId===p.paraId).length>=S.cfg.limiteCompras)throw new Error(`${cn(p.paraId)} já usou as ${S.cfg.limiteCompras} compras desta janela.`);
+  if(p.deId!=='livres'&&tr.filter(t=>t.deId===p.deId).length>=S.cfg.limiteVendas)throw new Error(`${cn(p.deId)} já usou as ${S.cfg.limiteVendas} vendas desta janela.`);
+}
+
+async function executar(p,propRef){
+  const J=janelaInfo();
+  if(!J.aberta)throw new Error('A janela está fechada.');
+  validarLimites(p,J);
+  const refB=doc(db,'clubes',p.paraId);
+  const refS=p.deId!=='livres'?doc(db,'clubes',p.deId):null;
+  const refJ=doc(db,'jogadores',String(p.jogadorId));
+  const refT=p.trocaId?doc(db,'jogadores',String(p.trocaId)):null;
+  const tRef=doc(collection(db,'transferencias'));
+  const eRef=p.tipo==='emprestimo'?doc(collection(db,'emprestimos')):null;
+  await runTransaction(db,async tx=>{
+    const sB=await tx.get(refB);
+    const sS=refS?await tx.get(refS):null;
+    const sJ=await tx.get(refJ);
+    const sT=refT?await tx.get(refT):null;
+    const atual=(sJ.exists()&&sJ.data().clubeId)||BJ.get(+p.jogadorId).c;
+    if(atual!==p.deId)throw new Error('O jogador não está mais nesse clube.');
+    if(refT){
+      const ct=(sT.exists()&&sT.data().clubeId)||BJ.get(+p.trocaId).c;
+      if(ct!==p.paraId)throw new Error('O jogador da troca mudou de clube.');
+    }
+    const saldo=sB.data().saldo||0;
+    if(saldo<p.valor)throw new Error('Saldo insuficiente.');
+    tx.update(refB,{saldo:saldo-p.valor});
+    if(refS)tx.update(refS,{saldo:(sS.data().saldo||0)+p.valor});
+    if(p.tipo==='emprestimo'){
+      tx.set(refJ,{clubeId:p.paraId,origemId:p.deId,emprestimoId:eRef.id});
+      tx.set(eRef,{jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,taxa:p.valor,duracao:p.duracao,idxInicio:J.idx,opcao:p.opcao||null,status:'ativo',criadoMs:Date.now()});
+    }else{
+      tx.set(refJ,{clubeId:p.paraId});
+      if(refT)tx.set(refT,{clubeId:p.deId});
+    }
+    tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+    tx.set(propRef,{...p,status:'aceita',transfId:tRef.id,fechadoMs:Date.now()},{merge:true});
+  });
+}
+
+async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
+  const J=janelaInfo();
+  if(!J.aberta)throw new Error('A janela está fechada.');
+  const jog=BJ.get(jid),de=eff(jid),c=S.clubes[paraId];
+  if(!c||c.dono!==S.pessoa)throw new Error('Esse clube não é seu.');
+  if(de===paraId)throw new Error('O jogador já é do seu clube.');
+  if(S.ov[jid]?.origemId)throw new Error('Jogador emprestado não pode ser negociado.');
+  if(!(valor>=0))throw new Error('Valor inválido.');
+  const troca=trocaId?BJ.get(trocaId):null;
+  const p={jogadorId:jid,jogadorNome:jog.n,deId:de,paraId,tipo,valor:Math.round(valor),trocaId:trocaId||null,trocaNome:troca?troca.n:null,duracao:tipo==='emprestimo'?duracao:null,opcao:tipo==='emprestimo'?(opcao||null):null,status:'enviada',criadoMs:Date.now(),criadoPor:S.pessoa,janelaId:J.id};
+  const ref=doc(collection(db,'propostas'));
+  if(de==='livres'){
+    if(tipo!=='compra')throw new Error('Jogadores livres só podem ser contratados.');
+    p.valor=jog.v;p.trocaId=null;p.trocaNome=null;
+    await executar(p,ref);return 'Contratado!';
+  }
+  if((c.saldo||0)<p.valor)throw new Error('Saldo insuficiente.');
+  const seller=S.clubes[de];
+  if(!seller?.dono){
+    const mult=S.cfg.multiplicadorIA;
+    const min=Math.round(jog.v*(tipo==='compra'?mult:0.15*mult));
+    const tv=troca?troca.v:0;
+    if(tipo==='compra'&&jog.t&&!troca)throw new Error(`${cn(de)} só vende esse jogador com um jogador em troca.`);
+    if(p.valor+tv<min)throw new Error(`${cn(de)} recusou. Mínimo: ${fmt(min)}${troca?' (contando a troca)':''}.`);
+    await executar(p,ref);return 'Aceito! Transferência concluída.';
+  }
+  validarLimites(p,J);
+  await setDoc(ref,p);
+  return 'Proposta enviada.';
+}
+
+/* ============ Login ============ */
+function renderLogin(){
+  $('#app').innerHTML=`<div class="login"><h1 style="text-align:center">Janela de Transferências</h1><p class="mut" style="text-align:center;margin:0 0 6px">Quem é você?</p>${Object.keys(PESSOAS).map(k=>`<button data-act="entrar" data-k="${k}">${PESSOAS[k].nome}</button>`).join('')}</div>`;
+}
+A.entrar=({k})=>{
+  modal(`<h3>Senha de ${PESSOAS[k].nome}</h3><input id="lg-pw" type="password" autocomplete="current-password" placeholder="Senha"><div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" id="lg-ok" data-act="login" data-k="${k}" style="flex:1">Entrar</button></div>`);
+  setTimeout(()=>$('#lg-pw')?.focus(),50);
+};
+A.login=async({k})=>{
+  const pw=$('#lg-pw').value;
+  try{await signInWithEmailAndPassword(auth,PESSOAS[k].email,pw);fechar();}
+  catch(e){throw new Error('Senha incorreta.');}
+};
+A.fechar=()=>fechar();
+A.menu=()=>modal(`<h3>${esc(PESSOAS[S.pessoa].nome)}</h3><div class="acts"><button class="sec" data-act="trocarSenha">Trocar senha</button><button class="bad" data-act="sair">Sair</button><button class="sec" data-act="fechar">Fechar</button></div>`);
+A.sair=async()=>{fechar();await signOut(auth);};
+A.trocarSenha=()=>modal(`<h3>Trocar senha</h3><label>Senha atual</label><input id="ts-a" type="password"><label>Nova senha (mín. 6)</label><input id="ts-n" type="password"><div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="trocarSenhaOk" style="flex:1">Salvar</button></div>`);
+A.trocarSenhaOk=async()=>{
+  const a=$('#ts-a').value,n=$('#ts-n').value;
+  if(n.length<6)throw new Error('A nova senha precisa de 6 ou mais caracteres.');
+  try{
+    const u=auth.currentUser;
+    await reauthenticateWithCredential(u,EmailAuthProvider.credential(u.email,a));
+    await updatePassword(u,n);
+  }catch(e){throw new Error('Não foi possível trocar. Confira a senha atual.');}
+  fechar();toast('Senha alterada.');
+};
+
+/* ============ Estrutura ============ */
+function shell(){
+  $('#app').innerHTML=`<header><h1>Janela de Transferências</h1><button class="chip" data-act="menu">${esc(PESSOAS[S.pessoa].nome)} ▾</button></header><div id="banner"></div><main id="main"></main><nav id="nav"></nav>`;
+  chrome();renderMain();
+}
+function chrome(){
+  if(!S.pessoa||!$('#banner'))return;
+  const J=janelaInfo(),av=avisos();
+  $('#banner').innerHTML=`<div class="banner ${J.aberta?'on':'off'}">${J.aberta?`🟢 Janela aberta até ${J.fimTxt}`:`🔒 Janela fechada. Próxima abertura: ${J.prox}`}</div>${S.base?.demo?'<div class="banner demo">Dados de demonstração (jogadores fictícios).</div>':''}`;
+  const cnt={propostas:av.filter(a=>a.k==='prop').length,clubes:av.filter(a=>a.k==='emp').length,admin:av.filter(a=>a.k==='opf').reduce((s,a)=>s+a.n,0)};
+  $('#nav').innerHTML=TABS.filter(t=>t[0]!=='admin'||S.pessoa==='neno').map(([k,l])=>`<button class="${S.tab===k?'on':''}" data-act="tab" data-k="${k}">${l}${cnt[k]?`<span class="badge">${cnt[k]}</span>`:''}</button>`).join('');
+}
+A.tab=({k})=>{S.tab=k;chrome();renderMain();window.scrollTo(0,0);};
+function refresh(){
+  if(!S.pessoa||!$('#main'))return;
+  chrome();
+  if(S.tab==='mercado'&&$('#lista'))renderLista();
+  else if(S.tab==='admin'&&document.activeElement?.tagName==='INPUT')return;
+  else if(S.tab!=='mercado')renderMain();
+}
+function renderMain(){
+  const v={mercado:vMercado,propostas:vPropostas,clubes:vClubes,feed:vFeed,admin:vAdmin}[S.tab];
+  if(!S.base){$('#main').innerHTML='<div class="empty">Carregando…</div>';return;}
+  v();
+}
+
+/* ============ Mercado ============ */
+function vMercado(){
+  const pos=[...new Set(S.base.jogadores.map(p=>p.p))].sort();
+  const cl=Object.values(S.clubes).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const f=S.f;
+  $('#main').innerHTML=`<div class="filters">
+    <input class="full" data-f="q" placeholder="Buscar jogador" value="${esc(f.q)}">
+    <select data-f="clube"><option value="">Todos os clubes</option><option value="livres" ${f.clube==='livres'?'selected':''}>Livres</option>${cl.map(c=>`<option value="${c.id}" ${f.clube===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>
+    <select data-f="pos"><option value="">Posição</option>${pos.map(p=>`<option ${f.pos===p?'selected':''}>${p}</option>`).join('')}</select>
+    <input data-f="ovr" type="number" inputmode="numeric" placeholder="Overall mínimo" value="${esc(f.ovr)}">
+    <label class="full" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="livres" style="width:auto" ${f.livres?'checked':''}> Só jogadores livres</label>
+  </div><div id="lista"></div>`;
+  renderLista();
+}
+function renderLista(){
+  const el=$('#lista');if(!el)return;
+  const f=S.f,q=f.q.trim().toLowerCase(),J=janelaInfo(),meus=meusClubes();
+  let L=S.base.jogadores.filter(p=>{
+    const c=eff(p.id);
+    return (!q||p.n.toLowerCase().includes(q))&&(!f.clube||c===f.clube)&&(!f.pos||p.p===f.pos)&&(!f.ovr||p.o>=+f.ovr)&&(!f.livres||c==='livres');
+  }).sort((a,b)=>b.o-a.o);
+  const tot=L.length;L=L.slice(0,40*f.pag);
+  el.innerHTML=`<div class="card">${L.map(p=>{
+    const c=eff(p.id),ov=S.ov[p.id];
+    let btn;
+    if(clubeMeu(c))btn='<span class="tag">Seu elenco</span>';
+    else if(ov?.origemId)btn='<span class="tag">Emprestado</span>';
+    else if(!J.aberta)btn='<button disabled>Janela fechada</button>';
+    else if(!meus.length)btn='<button disabled>Sem clube</button>';
+    else btn=`<button data-act="prop" data-id="${p.id}">Proposta</button>`;
+    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${esc(cn(c))}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${btn}</div></div>`;
+  }).join('')||'<div class="empty">Nenhum jogador encontrado.</div>'}</div>${tot>L.length?`<button class="sec" data-act="mais" style="width:100%">Mostrar mais (${tot-L.length})</button>`:''}`;
+}
+A.mais=()=>{S.f.pag++;renderLista();};
+A.prop=({id})=>{
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const p=BJ.get(+id),c=eff(p.id),meus=meusClubes();
+  if(!meus.length)throw new Error('Você não controla nenhum clube.');
+  const dono=S.clubes[c]?.dono,ia=c!=='livres'&&!dono,mult=ia?S.cfg.multiplicadorIA:1;
+  const min=Math.round(p.v*mult);
+  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?` · clube sem dono, mínimo ${fmt(min)}`:''}${ia&&p.t?' · exige jogador em troca':''}</small>
+    <label>Seu clube</label><select id="pf-clube">${meus.map(m=>`<option value="${m.id}">${esc(m.nome)} (${fmt(m.saldo||0)})</option>`).join('')}</select>
+    <label>Tipo</label><select id="pf-tipo">${c==='livres'?'<option value="compra">Contratação</option>':'<option value="compra">Compra</option><option value="emprestimo">Empréstimo</option>'}</select>
+    <label>Valor (€)</label><input id="pf-val" type="number" inputmode="numeric" value="${min}" ${c==='livres'?'readonly':''}>
+    <div id="pf-emp" style="display:none" class="grid2"><div><label>Janelas</label><select id="pf-dur"><option>1</option><option>2</option><option>3</option></select></div><div><label>Opção de compra (€)</label><input id="pf-opc" type="number" inputmode="numeric" placeholder="opcional"></div></div>
+    <div id="pf-tr-w"><label>Jogador de troca (opcional)</label><select id="pf-troca"></select></div>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="enviar" data-id="${p.id}" style="flex:1">Enviar</button></div>`);
+  const fillTroca=()=>{
+    const cid=$('#pf-clube').value;
+    const L=(ROST[cid]||[]).slice().sort((a,b)=>b.o-a.o);
+    $('#pf-troca').innerHTML='<option value="">Sem troca</option>'+L.map(x=>`<option value="${x.id}">${esc(x.n)} · ${x.p} · ${x.o} · ${fmt(x.v)}</option>`).join('');
+  };
+  fillTroca();
+  $('#pf-clube').onchange=fillTroca;
+  $('#pf-tipo').onchange=()=>{
+    const emp=$('#pf-tipo').value==='emprestimo';
+    $('#pf-emp').style.display=emp?'grid':'none';
+    $('#pf-tr-w').style.display=emp?'none':'block';
+    $('#pf-val').value=emp?Math.round(p.v*0.15*mult):min;
+  };
+};
+A.enviar=async({id})=>{
+  const tipo=$('#pf-tipo').value;
+  const r=await enviarProposta({
+    jid:+id,paraId:$('#pf-clube').value,tipo,valor:+$('#pf-val').value,
+    trocaId:tipo==='compra'&&$('#pf-troca').value?+$('#pf-troca').value:null,
+    duracao:+$('#pf-dur').value,opcao:+$('#pf-opc').value||null
+  });
+  fechar();toast(r);
+};
+
+/* ============ Propostas ============ */
+function cardProp(p){
+  const st=propStatus(p),eDono=clubeMeu(p.deId),eComp=clubeMeu(p.paraId);
+  let ac='';
+  if(st==='enviada'&&eDono)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar</button><button class="sec" data-act="pPedir" data-id="${p.id}">Pedir jogador</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
+  else if(st==='enviada'&&eComp)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
+  else if(st==='contraproposta'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar troca</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
+  else if(st==='contraproposta'&&eDono)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
+  const emp=p.tipo==='emprestimo';
+  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':'Compra'}: ${esc(p.jogadorNome)}</b><small>${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span></div>`;
+}
+function vPropostas(){
+  const av=avisos();
+  const mine=p=>clubeMeu(p.deId)||clubeMeu(p.paraId);
+  const abertas=S.props.filter(p=>mine(p)&&['enviada','contraproposta'].includes(propStatus(p)));
+  const hist=S.props.filter(p=>mine(p)&&!['enviada','contraproposta'].includes(propStatus(p))).slice(0,20);
+  const outras=S.pessoa==='neno'?S.props.filter(p=>!mine(p)).slice(0,20):[];
+  $('#main').innerHTML=`${av.length?`<div class="card">${av.map(a=>`<div>• ${esc(a.t)}</div>`).join('')}</div>`:''}
+  <div class="sec-t">Em andamento</div><div class="card">${abertas.map(cardProp).join('')||'<div class="empty">Nada em andamento.</div>'}</div>
+  <div class="sec-t">Histórico</div><div class="card">${hist.map(cardProp).join('')||'<div class="empty">Sem histórico.</div>'}</div>
+  ${S.pessoa==='neno'?`<div class="sec-t">Outras propostas (admin)</div><div class="card">${outras.map(cardProp).join('')||'<div class="empty">Nenhuma.</div>'}</div>`:''}`;
+}
+const getProp=id=>S.props.find(p=>p.id===id);
+A.pAceitar=async({id})=>{
+  const p=getProp(id),st=propStatus(p);
+  if(st==='enviada'&&!clubeMeu(p.deId))throw new Error('Só o dono do clube vendedor aceita.');
+  if(st==='contraproposta'&&!clubeMeu(p.paraId))throw new Error('Só o comprador aceita a troca.');
+  if(st!=='enviada'&&st!=='contraproposta')throw new Error('Essa proposta não está mais ativa.');
+  await executar(p,doc(db,'propostas',p.id));
+  toast('Transferência concluída!');
+};
+A.pRecusar=async({id})=>{await updateDoc(doc(db,'propostas',id),{status:'recusada',fechadoMs:Date.now()});};
+A.pCancelar=async({id})=>{await updateDoc(doc(db,'propostas',id),{status:'cancelada',fechadoMs:Date.now()});};
+A.pPedir=({id})=>{
+  const p=getProp(id);
+  const L=(ROST[p.paraId]||[]).slice().sort((a,b)=>b.o-a.o);
+  modal(`<h3>Pedir jogador em troca</h3><small>De ${esc(cn(p.paraId))} por ${esc(p.jogadorNome)}</small><label>Jogador</label><select id="pp-j">${L.map(x=>`<option value="${x.id}">${esc(x.n)} · ${x.p} · ${x.o} · ${fmt(x.v)}</option>`).join('')}</select><div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="pPedirOk" data-id="${id}" style="flex:1">Pedir</button></div>`);
+};
+A.pPedirOk=async({id})=>{
+  const jid=+$('#pp-j').value,j=BJ.get(jid);
+  await updateDoc(doc(db,'propostas',id),{status:'contraproposta',trocaId:jid,trocaNome:j.n});
+  fechar();toast('Pedido enviado ao comprador.');
+};
+
+/* ============ Clubes e empréstimos ============ */
+function cardEmp(e){
+  const st=empStatus(e),adm=S.pessoa==='neno';
+  const podeDev=st!=='encerrado'&&(adm||((st==='vence'||st==='devolucao')&&(clubeMeu(e.deId)||clubeMeu(e.paraId))));
+  const opc=st!=='encerrado'&&e.opcao&&clubeMeu(e.paraId)&&janelaInfo().aberta;
+  return `<div class="row"><div class="pl"><b>${esc(e.jogadorNome)}</b><small>${esc(cn(e.deId))} → ${esc(cn(e.paraId))} · taxa ${fmt(e.taxa)} · ${e.duracao} janela(s)${e.opcao?' · opção '+fmt(e.opcao):''}</small></div><div class="r"><span class="tag ${st}">${EMP_TXT[st]}</span>${opc?`<button class="ok" data-act="opcao" data-id="${e.id}">Comprar</button>`:''}${podeDev?`<button class="sec" data-act="devolver" data-id="${e.id}">Devolver</button>`:''}</div></div>`;
+}
+function vClubes(){
+  const todos=Object.values(S.clubes).sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!todos.length){$('#main').innerHTML='<div class="empty">Os clubes ainda não foram inicializados pelo admin.</div>';return;}
+  const meus=meusClubes();
+  const sel=S.f.verClube&&S.clubes[S.f.verClube]?S.f.verClube:(meus[0]||todos[0]).id;
+  const c=S.clubes[sel],J=janelaInfo();
+  const el=(ROST[sel]||[]).slice().sort((a,b)=>b.o-a.o);
+  const tr=S.transf.filter(t=>t.janelaId===J.id&&(t.tipo==='compra'||t.tipo==='emprestimo'));
+  const comp=tr.filter(t=>t.paraId===sel).length,vend=tr.filter(t=>t.deId===sel).length;
+  const emps=S.emps.filter(e=>(e.deId===sel||e.paraId===sel)&&e.status==='ativo');
+  $('#main').innerHTML=`<select data-f="verClube">${todos.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}${x.dono?' · '+PESSOAS[x.dono].nome:''}</option>`).join('')}</select>
+  <div class="card"><h3>${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div><small>Elenco: ${el.length} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
+  ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
+  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>`<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small></div></div>`).join('')}</div>`;
+}
+A.devolver=async({id})=>{
+  const e=S.emps.find(x=>x.id===id),J=janelaInfo();
+  const refE=doc(db,'emprestimos',id),refJ=doc(db,'jogadores',String(e.jogadorId)),tRef=doc(collection(db,'transferencias'));
+  await runTransaction(db,async tx=>{
+    const sE=await tx.get(refE),sJ=await tx.get(refJ);
+    if(sE.data().status!=='ativo')throw new Error('Empréstimo já encerrado.');
+    if(!sJ.exists()||sJ.data().clubeId!==e.paraId)throw new Error('O jogador não está mais nesse clube.');
+    tx.set(refJ,{clubeId:e.deId});
+    tx.update(refE,{status:'encerrado',encerradoMs:Date.now()});
+    tx.set(tRef,{tipo:'devolucao',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.paraId,paraId:e.deId,valor:0,trocaId:null,trocaNome:null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+  });
+  toast('Jogador devolvido.');
+};
+A.opcao=async({id})=>{
+  const e=S.emps.find(x=>x.id===id),J=janelaInfo();
+  if(!J.aberta)throw new Error('A janela está fechada.');
+  const refE=doc(db,'emprestimos',id),refJ=doc(db,'jogadores',String(e.jogadorId));
+  const refB=doc(db,'clubes',e.paraId),refS=doc(db,'clubes',e.deId),tRef=doc(collection(db,'transferencias'));
+  await runTransaction(db,async tx=>{
+    const sE=await tx.get(refE),sJ=await tx.get(refJ),sB=await tx.get(refB),sS=await tx.get(refS);
+    if(sE.data().status!=='ativo')throw new Error('Empréstimo já encerrado.');
+    if(!sJ.exists()||sJ.data().clubeId!==e.paraId)throw new Error('O jogador não está mais nesse clube.');
+    if((sB.data().saldo||0)<e.opcao)throw new Error('Saldo insuficiente.');
+    tx.update(refB,{saldo:sB.data().saldo-e.opcao});
+    tx.update(refS,{saldo:(sS.data().saldo||0)+e.opcao});
+    tx.set(refJ,{clubeId:e.paraId});
+    tx.update(refE,{status:'comprado',encerradoMs:Date.now()});
+    tx.set(tRef,{tipo:'compra',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.deId,paraId:e.paraId,valor:e.opcao,trocaId:null,trocaNome:null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+  });
+  toast('Opção de compra exercida!');
+};
+
+/* ============ Feed ============ */
+const ICO={compra:'🔁',emprestimo:'🤝',devolucao:'↩️'};
+function vFeed(){
+  const L=S.transf.slice(0,60);
+  $('#main').innerHTML=`<div class="card">${L.map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.valor?' · '+fmt(t.valor):''}${t.trocaNome?' · troca: '+esc(t.trocaNome):''} · ${dt(t.criadoMs)}</small></div>${S.pessoa==='neno'?`<span class="tag ${t.aplicada?'aplicada':'enviada'}">${t.aplicada?'no OPF':'pendente'}</span>`:''}</div>`).join('')||'<div class="empty">Nenhuma transferência ainda.</div>'}</div>`;
+}
+
+/* ============ Admin ============ */
+function vAdmin(){
+  if(S.pessoa!=='neno'){$('#main').innerHTML='<div class="empty">Só o admin.</div>';return;}
+  const J=janelaInfo(),c=S.cfg;
+  const pend=S.transf.filter(t=>!t.aplicada);
+  const clubes=Object.values(S.clubes).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const faltam=S.base.clubes.filter(x=>!S.clubes[x.id]).length;
+  const emps=S.emps.filter(e=>e.status==='ativo');
+  const modo=c.forcar==='aberta'?'aberta (manual)':c.forcar==='fechada'?'fechada (manual)':'automática (calendário)';
+  $('#main').innerHTML=`
+  <div class="sec-t">Janela</div><div class="card">
+    <div>${J.aberta?'🟢 Aberta':'🔒 Fechada'} · modo: <b>${modo}</b></div>
+    <div class="acts"><button class="ok" data-act="janela" data-m="aberta">Abrir</button><button class="bad" data-act="janela" data-m="fechada">Fechar</button><button class="sec" data-act="janela" data-m="auto">Automático</button></div>
+    <button class="sec" data-act="renda" style="width:100%;margin-top:10px">Creditar renda fixa (${fmt(c.rendaFixa)}) aos clubes com dono</button>
+  </div>
+  <div class="sec-t">Regras</div><div class="card">
+    <div class="grid2">
+      <div><label>Compras por clube/janela</label><input id="cfg-lc" type="number" value="${c.limiteCompras}"></div>
+      <div><label>Vendas por clube/janela</label><input id="cfg-lv" type="number" value="${c.limiteVendas}"></div>
+      <div><label>Elenco mínimo</label><input id="cfg-min" type="number" value="${c.elencoMin}"></div>
+      <div><label>Elenco máximo</label><input id="cfg-max" type="number" value="${c.elencoMax}"></div>
+      <div><label>Multiplicador clube sem dono</label><input id="cfg-mult" type="number" step="0.05" value="${c.multiplicadorIA}"></div>
+      <div><label>Renda fixa por janela (€)</label><input id="cfg-renda" type="number" value="${c.rendaFixa}"></div>
+      <div><label>Validade da proposta (dias)</label><input id="cfg-val" type="number" value="${c.validadeDias}"></div>
+    </div>
+    <button style="width:100%;margin-top:10px" data-act="cfgSalvar">Salvar regras</button>
+  </div>
+  <div class="sec-t">Pendentes no OPF (${pend.length})</div><div class="card">
+    ${pend.slice(0,30).map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.trocaNome?' · troca: '+esc(t.trocaNome):''}</small></div></div>`).join('')||'<div class="empty">Nada pendente.</div>'}
+    ${pend.length?`<div class="acts"><button class="sec" data-act="copiar">Copiar lista</button><button class="ok" data-act="marcar">Marcar todas como aplicadas</button></div>`:''}
+  </div>
+  <div class="sec-t">Empréstimos ativos (${emps.length})</div><div class="card">${emps.map(cardEmp).join('')||'<div class="empty">Nenhum.</div>'}</div>
+  <div class="sec-t">Clubes e donos</div><div class="card">
+    ${faltam?`<button class="ok" data-act="seed" style="width:100%;margin-bottom:8px">Inicializar ${faltam} clube(s) a partir do dados.json</button>`:''}
+    ${clubes.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}</small></div><div class="r"><select data-chg="setDono" data-id="${x.id}" style="width:130px"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select><button class="sec" data-act="saldo" data-id="${x.id}">Editar saldo</button></div></div>`).join('')||'<div class="empty">Sem clubes.</div>'}
+  </div>
+  <div class="sec-t">Campeonatos</div><div class="card">
+    ${S.camps.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${x.ativo?'em andamento':'encerrado'}${x.congelado?' · elenco congelado':' · acompanha as janelas'}</small></div><div class="r"><button class="sec" data-act="campAtivo" data-id="${x.id}">${x.ativo?'Encerrar':'Reabrir'}</button><button class="sec" data-act="campCongelar" data-id="${x.id}">${x.congelado?'Descongelar':'Congelar'}</button></div></div>`).join('')||'<div class="empty">Nenhum campeonato.</div>'}
+    <button class="sec" data-act="campNovo" style="width:100%;margin-top:8px">Novo campeonato</button>
+  </div>
+  <div class="sec-t">Lançar prêmio</div><div class="card">
+    <label>Campeonato</label><select id="pr-camp"><option value="">(nenhum)</option>${S.camps.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
+    <label>Clube</label><select id="pr-clube">${clubes.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
+    <div class="grid2"><div><label>Valor (€)</label><input id="pr-val" type="number" inputmode="numeric"></div><div><label>Descrição</label><input id="pr-desc" placeholder="ex.: campeão"></div></div>
+    <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Lançar prêmio</button>
+  </div>`;
+}
+const num=(id,d)=>{const v=parseFloat($(id).value);return Number.isFinite(v)?v:d;};
+A.janela=async({m})=>{
+  const J=janelaInfo(),d={forcar:m==='auto'?null:m};
+  if(m==='aberta')d.janelaExtraId='extra-'+new Date().toISOString().slice(0,10);
+  await setDoc(doc(db,'config','geral'),d,{merge:true});
+  toast(m==='auto'?'Janela automática.':m==='aberta'?'Janela aberta.':'Janela fechada.');
+};
+A.cfgSalvar=async()=>{
+  await setDoc(doc(db,'config','geral'),{
+    limiteCompras:num('#cfg-lc',DEF.limiteCompras),limiteVendas:num('#cfg-lv',DEF.limiteVendas),
+    elencoMin:num('#cfg-min',DEF.elencoMin),elencoMax:num('#cfg-max',DEF.elencoMax),
+    multiplicadorIA:num('#cfg-mult',DEF.multiplicadorIA),rendaFixa:num('#cfg-renda',DEF.rendaFixa),
+    validadeDias:num('#cfg-val',DEF.validadeDias)
+  },{merge:true});
+  toast('Regras salvas.');
+};
+A.renda=async()=>{
+  const J=janelaInfo(),ref=doc(db,'janelas',J.id);
+  if((await getDoc(ref)).exists())throw new Error('A renda desta janela já foi creditada.');
+  const alvo=Object.values(S.clubes).filter(c=>c.dono);
+  if(!alvo.length)throw new Error('Nenhum clube com dono.');
+  const b=writeBatch(db);
+  alvo.forEach(c=>b.update(doc(db,'clubes',c.id),{saldo:increment(S.cfg.rendaFixa)}));
+  b.set(ref,{rendaAplicada:true,valor:S.cfg.rendaFixa,clubes:alvo.length,em:Date.now()});
+  await b.commit();
+  toast(`Renda creditada a ${alvo.length} clube(s).`);
+};
+A.seed=async()=>{
+  const falta=S.base.clubes.filter(x=>!S.clubes[x.id]);
+  for(let i=0;i<falta.length;i+=400){
+    const b=writeBatch(db);
+    falta.slice(i,i+400).forEach(x=>b.set(doc(db,'clubes',x.id),{nome:x.nome,porte:x.porte||1,saldo:x.saldo||0,dono:null}));
+    await b.commit();
+  }
+  toast('Clubes inicializados.');
+};
+A.saldo=async({id})=>{
+  const v=prompt('Novo saldo (€):',S.clubes[id].saldo||0);
+  if(v===null)return;
+  const n=parseFloat(v);if(!Number.isFinite(n))throw new Error('Valor inválido.');
+  await updateDoc(doc(db,'clubes',id),{saldo:Math.round(n)});
+};
+A.setDono=async(d,el)=>{await updateDoc(doc(db,'clubes',d.id),{dono:el.value||null});};
+A.copiar=async()=>{
+  const t=S.transf.filter(x=>!x.aplicada).map(x=>`${x.tipo}: ${x.jogadorNome} (${cn(x.deId)} -> ${cn(x.paraId)})${x.trocaNome?' + troca '+x.trocaNome:''}`).join('\n');
+  await navigator.clipboard.writeText(t);toast('Lista copiada.');
+};
+A.marcar=async()=>{
+  const L=S.transf.filter(x=>!x.aplicada);
+  for(let i=0;i<L.length;i+=400){
+    const b=writeBatch(db);
+    L.slice(i,i+400).forEach(x=>b.update(doc(db,'transferencias',x.id),{aplicada:true}));
+    await b.commit();
+  }
+  toast('Marcadas como aplicadas.');
+};
+A.campNovo=async()=>{
+  const n=prompt('Nome do campeonato:');if(!n)return;
+  await addDoc(collection(db,'campeonatos'),{nome:n.trim(),ativo:true,congelado:false,criadoMs:Date.now()});
+};
+A.campAtivo=async({id})=>{const c=S.camps.find(x=>x.id===id);await updateDoc(doc(db,'campeonatos',id),{ativo:!c.ativo});};
+A.campCongelar=async({id})=>{const c=S.camps.find(x=>x.id===id);await updateDoc(doc(db,'campeonatos',id),{congelado:!c.congelado});};
+A.premio=async()=>{
+  const clube=$('#pr-clube').value,valor=num('#pr-val',0),camp=$('#pr-camp').value;
+  if(!clube||valor<=0)throw new Error('Escolha o clube e um valor maior que zero.');
+  const b=writeBatch(db);
+  b.update(doc(db,'clubes',clube),{saldo:increment(Math.round(valor))});
+  b.set(doc(collection(db,'premios')),{clubeId:clube,campeonatoId:camp||null,valor:Math.round(valor),descricao:$('#pr-desc').value||'',em:Date.now()});
+  await b.commit();
+  $('#pr-val').value='';$('#pr-desc').value='';
+  toast(`Prêmio de ${fmt(valor)} lançado para ${cn(clube)}.`);
+};
+
+/* ============ Eventos ============ */
+document.addEventListener('click',async e=>{
+  if(e.target.classList?.contains('overlay'))return fechar();
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const fn=A[el.dataset.act];if(!fn)return;
+  try{await fn(el.dataset,el);}catch(err){toast(err.message||String(err));console.error(err);}
+});
+document.addEventListener('change',async e=>{
+  const el=e.target.closest?.('[data-chg]');if(!el)return;
+  const fn=A[el.dataset.chg];if(!fn)return;
+  try{await fn(el.dataset,el);}catch(err){toast(err.message||String(err));console.error(err);}
+});
+document.addEventListener('input',e=>{
+  const k=e.target.dataset?.f;if(!k)return;
+  S.f[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
+  if(k==='verClube'){renderMain();return;}
+  S.f.pag=1;renderLista();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target.id==='lg-pw')$('#lg-ok')?.click();
+});
+
+/* ============ Dados e Firestore ============ */
+function ouvir(){
+  unsubs.forEach(u=>u());unsubs=[];
+  const lista=(path,fn)=>unsubs.push(onSnapshot(collection(db,path),s=>{fn(s);refresh();},err=>console.error(path,err)));
+  const docs=s=>s.docs.map(d=>({id:d.id,...d.data()}));
+  lista('clubes',s=>{S.clubes={};s.forEach(d=>S.clubes[d.id]={id:d.id,...d.data()});});
+  lista('jogadores',s=>{S.ov={};s.forEach(d=>S.ov[d.id]=d.data());buildRoster();});
+  lista('propostas',s=>{S.props=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
+  lista('transferencias',s=>{S.transf=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
+  lista('emprestimos',s=>{S.emps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
+  lista('campeonatos',s=>{S.camps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
+  unsubs.push(onSnapshot(doc(db,'config','geral'),s=>{S.cfg={...DEF,...(s.data()||{})};refresh();},err=>console.error('config',err)));
+}
+
+async function iniciar(){
+  try{
+    const r=await fetch('dados.json',{cache:'no-cache'});
+    if(!r.ok)throw new Error('dados.json não encontrado');
+    S.base=await r.json();
+  }catch(err){
+    $('#app').innerHTML=`<div class="empty">Não consegui carregar o dados.json.<br>${esc(err.message)}</div>`;
+    return;
+  }
+  BJ=new Map(S.base.jogadores.map(p=>[p.id,p]));
+  BC=Object.fromEntries(S.base.clubes.map(c=>[c.id,c]));
+  buildRoster();
+  onAuthStateChanged(auth,u=>{
+    if(!u){
+      S.pessoa=null;unsubs.forEach(x=>x());unsubs=[];
+      renderLogin();return;
+    }
+    const k=porEmail(u.email);
+    if(!k){signOut(auth);return;}
+    S.pessoa=k;S.tab='mercado';
+    shell();ouvir();
+  });
+}
+iniciar();
+setInterval(()=>{if(S.pessoa)chrome();},60000);
+</script>
+</body>
+</html>
