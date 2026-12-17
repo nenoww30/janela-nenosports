@@ -91,7 +91,8 @@ const NTFY={neno:'janela-neno-2f4f843330',kazimiro:'janela-kazimiro-82fe74bc78',
 function avisar(pessoa,titulo,msg){
   try{
     const topic=NTFY[pessoa];if(!topic)return;
-    fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic,title:titulo,message:msg,tags:['soccer']})}).catch(()=>{});
+    const url='https://ntfy.sh/'+topic+'/publish?title='+encodeURIComponent(titulo)+'&message='+encodeURIComponent(msg)+'&tags=soccer';
+    fetch(url,{mode:'no-cors',keepalive:true}).catch(()=>{});
   }catch(e){}
 }
 function avisarDono(clubeId,titulo,msg){
