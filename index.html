@@ -87,6 +87,17 @@ const PESSOAS={
   keirrison:{nome:'Keirrison',email:'keirrison@janela.app'}
 };
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
+const NTFY={neno:'janela-neno-2f4f843330',kazimiro:'janela-kazimiro-82fe74bc78',keirrison:'janela-keirrison-4b6f8af93c'};
+function avisar(pessoa,titulo,msg){
+  try{
+    const topic=NTFY[pessoa];if(!topic)return;
+    fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic,title:titulo,message:msg,tags:['soccer']})}).catch(()=>{});
+  }catch(e){}
+}
+function avisarDono(clubeId,titulo,msg){
+  const d=S.clubes[clubeId]?.dono;
+  if(d&&d!==S.pessoa)avisar(d,titulo,msg);
+}
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -205,6 +216,11 @@ async function executar(p,propRef){
     tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
     tx.set(propRef,{...p,status:'aceita',transfId:tRef.id,fechadoMs:Date.now()},{merge:true});
   });
+  const resumo=`${p.jogadorNome}: ${cn(p.deId)} → ${cn(p.paraId)}${p.valor?' por '+fmt(p.valor):''}${p.trocaNome?' + '+p.trocaNome:''}`;
+  const tit=p.tipo==='emprestimo'?'Empréstimo fechado':'Transferência fechada';
+  if(S.pessoa!=='neno')avisar('neno',tit,resumo);
+  avisarDono(p.deId,tit,resumo);
+  avisarDono(p.paraId,tit,resumo);
 }
 
 async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
@@ -235,6 +251,7 @@ async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
   }
   validarLimites(p,J);
   await setDoc(ref,p);
+  avisarDono(de,'Nova proposta',`${cn(paraId)} quer ${jog.n} por ${fmt(p.valor)}${troca?' + '+troca.n:''}`);
   return 'Proposta enviada.';
 }
 
@@ -394,7 +411,11 @@ A.pAceitar=async({id})=>{
   await executar(p,doc(db,'propostas',p.id));
   toast('Transferência concluída!');
 };
-A.pRecusar=async({id})=>{await updateDoc(doc(db,'propostas',id),{status:'recusada',fechadoMs:Date.now()});};
+A.pRecusar=async({id})=>{
+  const p=getProp(id);
+  await updateDoc(doc(db,'propostas',id),{status:'recusada',fechadoMs:Date.now()});
+  if(p){avisarDono(p.paraId,'Proposta recusada',`${cn(p.deId)} recusou: ${p.jogadorNome}`);avisarDono(p.deId,'Proposta recusada',`${cn(p.paraId)}: ${p.jogadorNome}`);}
+};
 A.pCancelar=async({id})=>{await updateDoc(doc(db,'propostas',id),{status:'cancelada',fechadoMs:Date.now()});};
 A.pPedir=({id})=>{
   const p=getProp(id);
@@ -403,7 +424,9 @@ A.pPedir=({id})=>{
 };
 A.pPedirOk=async({id})=>{
   const jid=+$('#pp-j').value,j=BJ.get(jid);
+  const p=getProp(id);
   await updateDoc(doc(db,'propostas',id),{status:'contraproposta',trocaId:jid,trocaNome:j.n});
+  if(p)avisarDono(p.paraId,'Pedido de troca',`${cn(p.deId)} pediu ${j.n} em troca de ${p.jogadorNome}`);
   fechar();toast('Pedido enviado ao comprador.');
 };
 
