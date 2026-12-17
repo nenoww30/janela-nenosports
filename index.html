@@ -87,19 +87,25 @@ const PESSOAS={
   keirrison:{nome:'Keirrison',email:'keirrison@janela.app'}
 };
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
-const NTFY={neno:'janela-neno-2f4f843330',kazimiro:'janela-kazimiro-82fe74bc78',keirrison:'janela-keirrison-4b6f8af93c'};
+async function enviarEmail(alvo,titulo,msg){
+  const r=await fetch('https://formsubmit.co/ajax/'+String(alvo).trim(),{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Accept':'application/json'},
+    body:JSON.stringify({_subject:'Janela: '+titulo,name:'Janela de Transferências',message:msg,_captcha:'false'})
+  });
+  return r.json();
+}
 function avisar(pessoa,titulo,msg){
   try{
-    const topic=NTFY[pessoa];if(!topic)return;
-    const url='https://ntfy.sh/'+topic+'/publish?title='+encodeURIComponent(titulo)+'&message='+encodeURIComponent(msg)+'&tags=soccer';
-    fetch(url,{keepalive:true}).then(r=>{if(!r.ok)toast('ntfy respondeu erro '+r.status);}).catch(e=>{console.warn('ntfy falhou',e);toast('Aviso ao ntfy não foi enviado: '+(e.message||e));});
+    const alvo=(S.contatos||{})[pessoa];if(!alvo)return;
+    enviarEmail(alvo,titulo,msg).then(j=>{if(j&&String(j.success)!=='true')console.warn('FormSubmit:',j);}).catch(e=>console.warn('aviso por e-mail falhou',e));
   }catch(e){}
 }
 function avisarDono(clubeId,titulo,msg){
   const d=S.clubes[clubeId]?.dono;
   if(d&&d!==S.pessoa)avisar(d,titulo,msg);
 }
-const VERSAO='1.6';
+const VERSAO='1.7';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -557,7 +563,12 @@ function vAdmin(){
     <div>${J.aberta?'🟢 Aberta':'🔒 Fechada'} · modo: <b>${modo}</b></div>
     <div class="acts"><button class="ok" data-act="janela" data-m="aberta">Abrir</button><button class="bad" data-act="janela" data-m="fechada">Fechar</button><button class="sec" data-act="janela" data-m="auto">Automático</button></div>
     <button class="sec" data-act="renda" style="width:100%;margin-top:10px">Creditar renda fixa (${fmt(c.rendaFixa)}) aos clubes com dono</button>
-    <button class="sec" data-act="testarAviso" style="width:100%;margin-top:8px">Testar aviso no ntfy</button>
+
+  </div>
+  <div class="sec-t">Avisos por e-mail</div><div class="card">
+    ${Object.keys(PESSOAS).map(k=>`<label>${PESSOAS[k].nome}</label><div style="display:flex;gap:6px"><input id="ct-${k}" type="text" placeholder="e-mail ou código do FormSubmit" value="${esc((S.contatos||{})[k]||'')}"><button class="sec" data-act="testarAviso" data-k="${k}">Testar</button></div>`).join('')}
+    <button style="width:100%;margin-top:10px" data-act="contatosSalvar">Salvar e-mails</button>
+    <small>No primeiro teste de cada e-mail, o FormSubmit manda um e-mail de ativação: toque em Activate. Depois use o código que ele fornece no lugar do e-mail.</small>
   </div>
   <div class="sec-t">Regras</div><div class="card">
     <div class="grid2">
@@ -683,14 +694,20 @@ A.desfazer=async({id})=>{
   });
   toast('Transferência desfeita.');
 };
-A.testarAviso=async()=>{
-  const base='https://ntfy.sh/'+NTFY.neno+'/publish?tags=soccer&message='+encodeURIComponent('Versão '+VERSAO);
-  const tt=n=>'&title='+encodeURIComponent(n);
-  try{fetch(base+tt('Teste A (fetch sem referer)'),{mode:'no-cors',referrerPolicy:'no-referrer',credentials:'omit'}).catch(()=>{});}catch(e){}
-  try{navigator.sendBeacon('https://ntfy.sh/'+NTFY.neno+'?tags=soccer&title='+encodeURIComponent('Teste B (beacon)'),'Versão '+VERSAO);}catch(e){}
-  try{const i=new Image();i.referrerPolicy='no-referrer';i.src=base+tt('Teste C (imagem)');}catch(e){}
-  try{const f=document.createElement('iframe');f.style.display='none';f.referrerPolicy='no-referrer';f.src=base+tt('Teste D (iframe)');document.body.appendChild(f);setTimeout(()=>f.remove(),15000);}catch(e){}
-  toast('4 testes enviados (A, B, C, D). Veja quais chegam no ntfy.');
+A.testarAviso=async({k})=>{
+  const alvo=($('#ct-'+k)?.value||'').trim();
+  if(!alvo)throw new Error('Digite o e-mail (ou o código do FormSubmit) primeiro.');
+  let j;
+  try{j=await enviarEmail(alvo,'Teste do site','Versão '+VERSAO+': se você recebeu este e-mail, os avisos estão funcionando.');}
+  catch(e){throw new Error('Não consegui falar com o FormSubmit ('+(e.message||e)+').');}
+  if(String(j.success)==='true')toast('Enviado. Confira a caixa de entrada (e o spam) de '+PESSOAS[k].nome+'.');
+  else toast('FormSubmit: '+(j.message||'não enviou'));
+};
+A.contatosSalvar=async()=>{
+  const d={};
+  for(const k of Object.keys(PESSOAS))d[k]=($('#ct-'+k)?.value||'').trim();
+  await setDoc(doc(db,'config','contatos'),d);
+  toast('E-mails salvos.');
 };
 A.campNovo=async()=>{
   const n=prompt('Nome do campeonato:');if(!n)return;
@@ -742,6 +759,7 @@ function ouvir(){
   lista('transferencias',s=>{S.transf=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   lista('emprestimos',s=>{S.emps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   lista('campeonatos',s=>{S.camps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
+  unsubs.push(onSnapshot(doc(db,'config','contatos'),s=>{S.contatos=s.data()||{};refresh();},err=>console.error('contatos',err)));
   unsubs.push(onSnapshot(doc(db,'config','geral'),s=>{S.cfg={...DEF,...(s.data()||{})};refresh();},err=>console.error('config',err)));
 }
 
