@@ -50,6 +50,7 @@ nav button.on{color:var(--ac)}
 .sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;overflow:auto;padding:16px;border:1px solid var(--bd)}
 .sheet h3{margin-bottom:6px}
 label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
+.bar{height:10px;border-radius:6px;background:var(--card2);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;transition:width .2s}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .login{min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;max-width:420px;margin:auto}
 .login button{padding:16px;font-size:18px}
@@ -65,7 +66,7 @@ label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,getDoc,setDoc,updateDoc,addDoc,onSnapshot,runTransaction,writeBatch,increment} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,getDoc,setDoc,updateDoc,addDoc,onSnapshot,runTransaction,writeBatch,increment,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ============ Firebase ============ */
 const firebaseConfig={
@@ -89,13 +90,13 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='2.0';
+const VERSAO='2.4';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
 
 /* ============ Estado ============ */
-const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},salarios:{},cobr:{},pun:{},tab:'mercado',f:{q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:'',feedPessoa:''}};
+const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},premios:[],salarios:{},cobr:{},pun:{},tab:'mercado',f:{desejos:false,resumoJ:'',q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:'',feedPessoa:''}};
 let BJ=new Map(), BC={}, ROST={}, unsubs=[];
 const A={};
 
@@ -104,7 +105,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>{v=Math.round(v||0);const a=Math.abs(v);if(a>=1e6)return '€'+(v/1e6).toFixed(v%1e6===0?0:1).replace('.',',')+' mi';if(a>=1e3)return '€'+Math.round(v/1e3)+' mil';return '€'+v;};
 const dt=ms=>new Date(ms).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
-const cn=id=>id==='livres'?'Livre':(S.clubes[id]?.nome||BC[id]?.nome||String(id));
+const cn=id=>id==='livres'?'Livre':id==='aposentados'?'Aposentado':(S.clubes[id]?.nome||BC[id]?.nome||String(id));
 const eff=pid=>S.ov[pid]?.clubeId??BJ.get(+pid)?.c;
 const meusClubes=()=>Object.values(S.clubes).filter(c=>c.dono===S.pessoa).sort((a,b)=>a.nome.localeCompare(b.nome));
 const clubeMeu=id=>S.clubes[id]?.dono===S.pessoa;
@@ -148,7 +149,7 @@ function avisos(){
   for(const p of S.props){
     const st=propStatus(p);
     if(st==='enviada'){
-      if(p.origem==='venda'){if(clubeMeu(p.paraId))out.push({k:'prop',t:`${cn(p.deId)} oferece ${p.jogadorNome} por ${fmt(p.valor)}`});}
+      if(p.origem==='venda'){if(clubeMeu(p.paraId))out.push({k:'prop',t:`${cn(p.deId)} ${p.tipo==='emprestimo'?'empresta':'oferece'} ${p.jogadorNome} por ${fmt(p.valor)}`});}
       else if(clubeMeu(p.deId))out.push({k:'prop',t:`${cn(p.paraId)} propôs por ${p.jogadorNome}`});
     }
     if(st==='contraproposta'&&clubeMeu(p.paraId))out.push({k:'prop',t:`${cn(p.deId)} pediu ${p.trocaNome} em troca de ${p.jogadorNome}`});
@@ -165,15 +166,71 @@ function avisos(){
       if(st==='pendente'||st==='atrasado')out.push({k:'emp',t:`Salários de ${c.nome} (${mesTxt(m)}): ${st==='atrasado'?'ATRASADO':'pagar até '+dataBR(S.cobr.meses[m].prazoMs)}`});
     }
   }
+  if(S.base&&janelaInfo().aberta){
+    let k=0;
+    for(const pid of desejosIds()){
+      const j=BJ.get(pid);if(!j||k>=5)continue;
+      const c=eff(pid);
+      if(c==='livres'){out.push({k:'prop',t:`Desejado: ${j.n} está livre`});k++;}
+      else if(!clubeMeu(c)&&querSair(pid)==='novos ares'){out.push({k:'prop',t:`Desejado: ${j.n} pede para sair de ${cn(c)}`});k++;}
+    }
+  }
   if(me==='neno'){const n=S.transf.filter(t=>!t.aplicada&&!t.desfeita).length;if(n)out.push({k:'opf',t:`${n} transferência(s) pendente(s) no OPF`,n});}
   return out;
+}
+
+/* ============ Lista de desejos ============ */
+const desejosIds=()=>new Set((meusClubes()[0]?.desejos)||[]);
+A.desejar=async({id})=>{
+  const c=meusClubes()[0];if(!c)throw new Error('Você não controla nenhum clube.');
+  const pid=+id,set=new Set(c.desejos||[]);
+  if(set.has(pid))set.delete(pid);else{if(set.size>=30)throw new Error('Limite de 30 jogadores na lista.');set.add(pid);}
+  await updateDoc(doc(db,'clubes',c.id),{desejos:[...set]});
+};
+
+/* ============ Resumo da janela ============ */
+function resumoHTML(){
+  const J=janelaInfo();
+  const ids=[];for(const t of S.transf)if(t.janelaId&&!ids.includes(t.janelaId))ids.push(t.janelaId);
+  if(!ids.includes(J.id))ids.unshift(J.id);
+  const jid=ids.includes(S.f.resumoJ)?S.f.resumoJ:J.id;
+  const nome=i=>/^\d{4}-\d{2}$/.test(i)?mesTxt(i):i;
+  const T=S.transf.filter(t=>t.janelaId===jid&&!t.desfeita);
+  const comp=T.filter(t=>t.tipo==='compra'),emp=T.filter(t=>t.tipo==='emprestimo'),apo=T.filter(t=>t.tipo==='aposentadoria');
+  const total=[...comp,...emp].reduce((a,t)=>a+(t.valor||0),0);
+  const gasto={},receita={};
+  for(const t of [...comp,...emp]){gasto[t.paraId]=(gasto[t.paraId]||0)+(t.valor||0);receita[t.deId]=(receita[t.deId]||0)+(t.valor||0);}
+  const top=(o,n=3)=>Object.entries(o).filter(([c])=>c!=='livres').sort((a,b)=>b[1]-a[1]).slice(0,n);
+  const maiores=comp.slice().sort((a,b)=>(b.valor||0)-(a.valor||0)).slice(0,3);
+  const ofertas=S.props.filter(x=>x.bot&&x.janelaId===jid);
+  const of_ac=ofertas.filter(x=>x.status==='aceita').length;
+  const pess=Object.keys(PESSOAS).map(k=>{
+    const mine=T.filter(t=>t.tipo!=='aposentadoria');
+    const c=mine.filter(t=>donoDe(t,'para')===k),v=mine.filter(t=>donoDe(t,'de')===k);
+    if(!c.length&&!v.length)return '';
+    const g=c.reduce((a,t)=>a+(t.valor||0),0),r=v.reduce((a,t)=>a+(t.valor||0),0);
+    return `<div class="row"><div class="pl"><b>${PESSOAS[k].nome} (${PESSOAS[k].abr})</b><small>${c.length} contratação(ões) · ${v.length} venda(s)</small></div><div class="r"><small>gastou ${fmt(g)} · recebeu ${fmt(r)} · <b>${r-g>=0?'+':'−'}${fmt(Math.abs(r-g))}</b></small></div></div>`;
+  }).join('');
+  const linhaT=t=>`<div class="row"><div class="pl"><b>${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))}${esc(abr(donoDe(t,'de')))} → ${esc(cn(t.paraId))}${esc(abr(donoDe(t,'para')))}</small></div><div class="r"><small>${fmt(t.valor||0)}</small></div></div>`;
+  const linhaC=([c,v])=>`<div class="row"><div class="pl"><b>${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}</b></div><div class="r"><small>${fmt(v)}</small></div></div>`;
+  return `<select data-f="resumoJ">${ids.map(i=>`<option value="${i}" ${i===jid?'selected':''}>Resumo · ${esc(nome(i))}${i===J.id?' (atual)':''}</option>`).join('')}</select>
+  <div class="card"><h3>Resumo da janela ${esc(nome(jid))}</h3>
+    ${T.length||ofertas.length?`<div class="mut">${comp.length} compra(s) · ${emp.length} empréstimo(s) · ${apo.length} aposentadoria(s) · movimentado <b>${fmt(total)}</b></div>
+    ${ofertas.length?`<div class="mut">Ofertas dos bots: ${ofertas.length} enviadas · ${of_ac} aceitas</div>`:''}
+    ${pess?`<div class="sec-t">Competidores</div>${pess}`:''}
+    ${maiores.length?`<div class="sec-t">Maiores transferências</div>${maiores.map(linhaT).join('')}`:''}
+    ${top(gasto).length?`<div class="sec-t">Quem mais gastou</div>${top(gasto).map(linhaC).join('')}`:''}
+    ${top(receita).length?`<div class="sec-t">Quem mais arrecadou</div>${top(receita).map(linhaC).join('')}`:''}`:'<div class="empty">Sem movimentação nessa janela.</div>'}
+  </div>`;
 }
 
 /* ============ Salários e transferban ============ */
 const mesId=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
 const mesTxt=m=>m.slice(5)+'/'+m.slice(0,4);
 const pkey=m=>'m'+m.replace('-','');
-const salarioDe=pid=>{const o=S.salarios['j'+pid];if(o!=null)return +o||0;return +(BJ.get(+pid)?.s)||0;};
+let _sT=null,_sM=new Map();
+function salMap(){if(_sT!==S.transf){_sT=S.transf;_sM=new Map();[...S.transf].sort((a,b)=>a.criadoMs-b.criadoMs).forEach(t=>{if(!t.desfeita&&t.salario!=null)_sM.set(+t.jogadorId,+t.salario);});}return _sM;}
+const salarioDe=pid=>{const o=S.salarios['j'+pid];if(o!=null)return +o||0;const m=salMap().get(+pid);if(m!=null)return m;return +(BJ.get(+pid)?.s)||0;};
 const totalSalarios=cid=>(ROST[cid]||[]).reduce((t,p)=>t+salarioDe(p.id),0);
 const dataBR=ms=>new Date(ms).toLocaleDateString('pt-BR');
 function statusSal(c,m){
@@ -227,6 +284,210 @@ function adminSalarios(){
   return `<div class="sec-t">Salários e transferban</div><div class="card"><button class="ok" data-act="cobrar" data-mes="${mesId()}" style="width:100%">Abrir cobrança de ${mesTxt(mesId())}</button><small>Cada jogador com salário entra na conta do clube dono. O competidor paga na aba Clubes (desconta do orçamento). Passou do prazo sem pagar: você aplica a infração e o transferban dobra a cada uma (1, 2, 4, 8 janelas).</small></div>${blocos}<div class="card">${pessoas}</div>`;
 }
 
+/* ============ Sorteios por janela (determinísticos) ============ */
+function h01(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}h^=h>>>13;h=Math.imul(h,1274126177);return((h^(h>>>16))>>>0)/4294967296;}
+// clube sem dono: sorteado a cada janela se exige jogador em troca (~40%)
+const exigeTroca=cid=>{const c=S.clubes[cid];return !!c&&!c.dono&&cid!=='livres'&&h01('tr'+cid+'|'+janelaInfo().idx)<0.4;};
+// jogador que pede para sair: veteranos (34+) podem se aposentar; demais, "novos ares"
+function querSair(pid){
+  const c=eff(pid);if(c==='livres'||c==='aposentados'||S.ov[pid]?.origemId)return null;
+  const j=BJ.get(+pid),idx=janelaInfo().idx;
+  if(j.i>=34&&h01('ap'+pid+'|'+idx)<0.2)return 'aposentar';
+  return h01('qs'+pid+'|'+idx)<0.05?'novos ares':null;
+}
+const tagSair=pid=>{const q=querSair(pid);return q==='aposentar'?' · 🧓 quer se aposentar':q?' · 🚪 pede para sair':'';};
+// preço que o clube sem dono pede: clube grande é mais exigente; vendendo para clube do mesmo nível ou maior, é menos
+function precoIA(jog,de,tipo,paraId){
+  const q=querSair(jog.id),idx=janelaInfo().idx;
+  let f=S.cfg.multiplicadorIA*(0.85+0.3*h01('av'+jog.id+'|'+idx));
+  const ps=S.clubes[de]?.porte||2,pc=S.clubes[paraId]?.porte||2;
+  f*=Math.max(0.8,1+0.08*(3-ps));
+  f*=ps>=pc?0.92:1.08;
+  if(tipo==='compra'&&(ROST[de]||[]).filter(x=>x.o>jog.o).length<3)f*=1.15;
+  if(q)f*=0.8;
+  return Math.max(10000,Math.round(jog.v*(tipo==='compra'?f:0.15*f)/10000)*10000);
+}
+// taxa de aceitação (0–100) considerando valor, troca e salário oferecido
+function chanceIA(jog,de,tipo,paraId,valor,tv,sal){
+  const min=precoIA(jog,de,tipo,paraId);
+  let ch=Math.max(0,Math.min(1,((valor+tv)/min-0.7)/0.35));
+  const ped=salarioDe(jog.id);
+  if(ped>0&&tipo==='compra')ch*=Math.pow(Math.min(1,Math.max(0,(sal==null?ped:sal)/ped)),1.5);
+  return{min,ch:Math.round(ch*100)};
+}
+// jogador do comprador cujo valor mais se aproxima do alvo (para o bot pedir em troca)
+function pedirJogador(paraId,alvo,evitar){
+  let b=null;
+  for(const x of ROST[paraId]||[]){
+    if(S.ov[x.id]?.origemId||x.id===evitar||querSair(x.id)==='aposentar')continue;
+    if(!b||Math.abs(x.v-alvo)<Math.abs(b.v-alvo))b=x;
+  }
+  return b&&b.v<=alvo*1.5&&b.v>=alvo*0.4?b:null;
+}
+const arred=n=>Math.max(0,Math.ceil(n/10000)*10000);
+function avaliarIA(jog,de,tipo,paraId,valor,tv,sal,troca,contraOk){
+  if(querSair(jog.id)==='aposentar')return{ok:false,msg:`${cn(de)} recusou: ${jog.n} vai se aposentar e não será negociado.`};
+  const {min,ch}=chanceIA(jog,de,tipo,paraId,valor,tv,sal);
+  const idx=janelaInfo().idx,ped=salarioDe(jog.id);
+  if(tipo==='compra'&&exigeTroca(de)&&!troca&&!contraOk){
+    const c=pedirJogador(paraId,min*0.35);
+    if(!c)return{ok:false,msg:`${cn(de)} só negocia com jogador em troca e ninguém do seu elenco interessa a eles.`};
+    const v2=arred(min*1.05-c.v);
+    return{ok:false,contra:{valor:v2,trocaId:c.id,salario:ped>0?Math.max(sal||0,ped):null},msg:`${cn(de)} só negocia ${jog.n} com jogador em troca. Pedem ${c.n} (${fmt(c.v)}) + ${fmt(v2)}${ped>0?` e salário de ${fmt(ped)}/mês`:''}.`};
+  }
+  if(contraOk)return{ok:true};
+  const roll=h01('dc'+jog.id+'|'+idx+'|'+paraId+'|'+valor+'|'+(troca?troca.id:0)+'|'+(sal||0))*100;
+  if(roll<ch)return{ok:true};
+  if(ch<25)return{ok:false,msg:`${cn(de)} recusou (aceitação ${ch}%): a oferta está muito abaixo do que ${jog.n} vale para eles.`};
+  const falta=min*1.05-(valor+tv);
+  let cv=falta>0?arred(valor+falta):valor,ct=null;
+  if(falta>0&&!troca&&h01('cp'+jog.id+'|'+idx+'|'+paraId)<0.35){
+    const c=pedirJogador(paraId,falta);
+    if(c){ct=c;cv=arred(valor+falta-c.v);}
+  }
+  const cs=ped>0&&(sal==null?ped:sal)<ped?ped:null;
+  return{ok:false,contra:{valor:cv,trocaId:ct?ct.id:null,salario:cs},msg:`${cn(de)} recusou a oferta (aceitação ${ch}%), mas aceita ${fmt(cv)}${ct?' + '+ct.n+' ('+fmt(ct.v)+')':''}${troca?' + a troca':''}${cs?` com salário de ${fmt(cs)}/mês`:''}.`};
+}
+
+/* ============ Negociação das ofertas dos bots ============ */
+function chanceNeg(p,val,tv){
+  const R=p.reserva!=null?p.reserva:Math.round((p.valor+(p.trocaId?BJ.get(+p.trocaId).v:0))*0.7/10000)*10000;
+  if(R<=0)return{R,ch:100};
+  return{R,ch:Math.round(Math.max(0,Math.min(1,(val+tv-0.6*R)/(0.4*R)))*100)};
+}
+A.negociar=({id})=>{
+  const p=getProp(id);
+  if(!p||propStatus(p)!=='enviada'||!clubeMeu(p.paraId))throw new Error('Essa oferta não está mais ativa.');
+  const emp=p.tipo==='emprestimo',L=(ROST[p.paraId]||[]).slice().sort((a,b)=>b.o-a.o);
+  modal(`<h3>Negociar ${esc(p.jogadorNome)}</h3><small>${esc(cn(p.deId))} pede ${fmt(p.valor)}${p.trocaNome?' + '+esc(p.trocaNome):''}${emp?' · empréstimo de '+p.duracao+' janela(s)':''} · tentativas: ${p.tentativas||0}/3</small>
+    <label>Seu valor (€) — pode ser 0</label><input id="ng-val" type="number" inputmode="numeric" value="${p.valor}">
+    ${emp?'':`<label>Jogador de troca</label><select id="ng-tr"><option value="">Sem troca</option>${L.map(x=>`<option value="${x.id}" ${p.trocaId===x.id?'selected':''}>${esc(x.n)} · ${x.p} · ${x.o} · ${fmt(x.v)}</option>`).join('')}</select>`}
+    <div id="ng-bar"></div>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="negociarOk" data-id="${p.id}" style="flex:1">Propor</button></div>`);
+  const bar=()=>{
+    const tr=!emp&&$('#ng-tr').value?BJ.get(+$('#ng-tr').value):null;
+    const {ch}=chanceNeg(p,+$('#ng-val').value||0,tr?tr.v:0);
+    const cor=ch<30?'#e5534b':ch<70?'#e0a030':'#3fb950';
+    $('#ng-bar').innerHTML=`<div class="bar"><i style="width:${ch}%;background:${cor}"></i></div><small>Taxa de aceitação: <b>${ch}%</b></small>`;
+  };
+  ['ng-val','ng-tr'].forEach(i=>{const e=$('#'+i);if(e){e.addEventListener('input',bar);e.addEventListener('change',bar);}});
+  bar();
+};
+A.negociarOk=async({id})=>{
+  const p=getProp(id);
+  if(!p||propStatus(p)!=='enviada'||!clubeMeu(p.paraId))throw new Error('Essa oferta não está mais ativa.');
+  const emp=p.tipo==='emprestimo',t=p.tentativas||0;
+  if(t>=3)throw new Error('Limite de 3 negociações atingido.');
+  const val=Math.max(0,Math.round(+$('#ng-val').value||0));
+  const tr=!emp&&$('#ng-tr').value?BJ.get(+$('#ng-tr').value):null;
+  const tv=tr?tr.v:0,{R,ch}=chanceNeg(p,val,tv);
+  const ref=doc(db,'propostas',id);
+  const fim=async(v,trj)=>{
+    await executar({...p,valor:v,trocaId:trj?trj.id:null,trocaNome:trj?trj.n:null},ref);
+    fechar();toast('Negociação fechada!');
+  };
+  if(h01('ng'+id+'|'+val+'|'+(tr?tr.id:0)+'|'+t)*100<ch){await fim(val,tr);return;}
+  const resto=t+1>=3;
+  await updateDoc(ref,resto?{tentativas:t+1,status:'recusada',fechadoMs:Date.now()}:{tentativas:t+1});
+  if(ch>=25&&!resto){
+    const c=arred(R-tv);
+    if(confirm(`${cn(p.deId)} recusou (aceitação ${ch}%), mas fecha por ${fmt(c)}${tr?' + '+tr.n:''}. Aceitar?`)){await fim(c,tr);return;}
+    fechar();return;
+  }
+  fechar();
+  throw new Error(resto?`${cn(p.deId)} perdeu o interesse e retirou a oferta.`:`${cn(p.deId)} recusou (aceitação ${ch}%). Tente outro valor.`);
+};
+
+/* ============ Ofertas e movimentação dos bots ============ */
+const _gerou={};
+function ondaAtual(J){
+  const ini=new Date(Math.floor(J.idx/6),MESES[J.idx%6]-1,1).getTime();
+  return Math.min(3,Math.max(0,Math.floor((Date.now()-ini)/(3*864e5))));
+}
+// jogador que o bot oferece: clubes fortes só oferecem reservas; raramente alguém de nível alto
+function escolherOferta(b,hc,chave){
+  const L=(ROST[b.id]||[]).slice().sort((x,y)=>y.o-x.o);
+  if(L.length<=S.cfg.elencoMin+1)return null;
+  const ps=b.porte||2,minRank=ps===1?14:ps===2?10:7;
+  const raro=ps>=2&&h01('rr'+b.id+hc.id+chave)<0.04;
+  const rows=(ROST[hc.id]||[]).map(x=>x.o).sort((x,y)=>y-x);
+  const ref=rows.length?rows[Math.floor(rows.length*0.6)]:0;
+  const el=L.filter((x,i)=>i>=(raro?4:minRank)&&!S.ov[x.id]?.origemId&&querSair(x.id)!=='aposentar'&&x.o>=ref-3);
+  return el.length?el[Math.floor(h01('pj'+b.id+hc.id+chave)*el.length)]:null;
+}
+async function gerarOfertasBots(forcar){
+  const J=janelaInfo();
+  if(!J.aberta||!S.base||!Object.keys(S.clubes).length)return 0;
+  if(!forcar&&!S._pronto)return 0;
+  const onda=forcar?('x'+Date.now().toString(36)):ondaAtual(J);
+  const chave=J.id+'|'+onda;
+  if(!forcar){if(_gerou[chave])return 0;_gerou[chave]=1;}
+  const bots=Object.values(S.clubes).filter(c=>!c.dono);
+  const humanos=Object.values(S.clubes).filter(c=>c.dono&&!banInfo(c.dono)&&(ROST[c.id]||[]).length<S.cfg.elencoMax);
+  let n=0;
+  for(const hc of humanos){
+    const h=h01('q'+hc.id+'|'+chave);
+    const qtd=forcar?2:(h<0.35?0:h<0.8?1:2);
+    const ordem=bots.slice().sort((a,b)=>h01('o'+a.id+hc.id+chave)-h01('o'+b.id+hc.id+chave));
+    let feitas=0;
+    for(const b of ordem){
+      if(feitas>=qtd)break;
+      const jog=escolherOferta(b,hc,chave);if(!jog)continue;
+      if(S.props.some(x=>x.jogadorId===jog.id&&x.status==='enviada'&&propStatus(x)==='enviada'))continue;
+      const q=querSair(jog.id),Lb=ROST[b.id]||[];
+      const marginal=q||Lb.filter(x=>x.o>jog.o).length>=Lb.length*0.75;
+      const emp=h01('te'+jog.id+chave)<0.3;
+      const k=h01('pv'+jog.id+chave);
+      let valor=emp?Math.round(jog.v*0.15*(0.6+0.5*k)/10000)*10000:Math.round(jog.v*(0.9+0.35*k)*(q?0.8:1)/10000)*10000;
+      let tr=null;
+      if(!emp&&(exigeTroca(b.id)||h01('pt'+jog.id+chave)<0.25))tr=pedirJogador(hc.id,jog.v*0.35);
+      // piso de negociação: jogador pouco usado pode sair barato, ou até de graça
+      let fr=0.05+0.55*h01('rs'+jog.id+chave);
+      if(marginal){fr*=0.4;if(h01('rf'+jog.id+chave)<0.25)fr=0;}
+      const reserva=Math.round(valor*fr/10000)*10000;
+      if(tr)valor=arred(valor-tr.v);
+      const ped=emp?0:salarioDe(jog.id);
+      const id=('bot_'+chave+'_'+hc.id+'_'+b.id).replace(/[^A-Za-z0-9_-]/g,'_');
+      const ref=doc(db,'propostas',id);
+      const prop={jogadorId:jog.id,jogadorNome:jog.n,deId:b.id,paraId:hc.id,tipo:emp?'emprestimo':'compra',valor,trocaId:tr?tr.id:null,trocaNome:tr?tr.n:null,duracao:emp?(h01('du'+jog.id+chave)<0.5?1:2):null,opcao:emp&&h01('op'+jog.id+chave)<0.5?Math.round(jog.v*(0.9+0.2*k)/10000)*10000:null,salario:ped>0?ped:null,reserva,tentativas:0,status:'enviada',criadoMs:Date.now(),criadoPor:'bot',janelaId:J.id,origem:'venda',bot:true};
+      const criou=await runTransaction(db,async tx=>{const sn=await tx.get(ref);if(sn.exists())return false;tx.set(ref,prop);return true;});
+      if(criou){n++;feitas++;}
+    }
+  }
+  return n;
+}
+A.ofertasBots=async()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  if(!janelaInfo().aberta)throw new Error('A janela está fechada.');
+  const n=await gerarOfertasBots(true);
+  toast(n?`${n} oferta(s) de bots enviada(s) (valem 3 dias).`:'Nenhuma oferta nova: sem jogadores elegíveis ou sem saldo.');
+};
+// transferências entre clubes sem dono: poucas, reservas ou jogadores que pedem para sair
+A.movBots=async()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const bots=Object.values(S.clubes).filter(c=>!c.dono);
+  if(bots.length<2)throw new Error('São necessários ao menos 2 clubes sem dono.');
+  const alvo=Math.max(1,Math.round(bots.length*0.08)),usados=new Set();
+  let feitas=0;
+  for(let t=0;t<40&&feitas<alvo;t++){
+    const v=bots[Math.floor(Math.random()*bots.length)];
+    const L=(ROST[v.id]||[]).slice().sort((a,b)=>b.o-a.o);
+    if(L.length<=S.cfg.elencoMin)continue;
+    const el=L.filter((x,i)=>!usados.has(x.id)&&!S.ov[x.id]?.origemId&&querSair(x.id)!=='aposentar'&&(i>=Math.ceil(L.length*0.5)||querSair(x.id)==='novos ares'));
+    if(!el.length)continue;
+    const j=el[Math.floor(Math.random()*el.length)];
+    const dest=bots.filter(b=>b.id!==v.id&&(b.porte||2)>=(v.porte||2)&&(ROST[b.id]||[]).length<S.cfg.elencoMax);
+    if(!dest.length)continue;
+    const b=dest[Math.floor(Math.random()*dest.length)];
+    const valor=Math.round(j.v*(0.8+Math.random()*0.2)/10000)*10000;
+    if((b.saldo||0)<valor)continue;
+    const p={jogadorId:j.id,jogadorNome:j.n,deId:v.id,paraId:b.id,tipo:'compra',valor,trocaId:null,trocaNome:null,duracao:null,opcao:null,status:'enviada',criadoMs:Date.now(),criadoPor:'bots',janelaId:J.id,origem:'bots'};
+    try{await executar(p,doc(collection(db,'propostas')));usados.add(j.id);feitas++;}catch(e){console.warn(e);}
+  }
+  toast(feitas?`${feitas} transferência(s) entre bots registrada(s).`:'Nenhuma transferência possível agora.');
+};
+
 /* ============ Regras de negócio ============ */
 function validarLimites(p,J){
   for(const cid of [p.deId,p.paraId]){
@@ -277,12 +538,12 @@ async function executar(p,propRef){
       tx.set(refJ,{clubeId:p.paraId});
       if(refT)tx.set(refT,{clubeId:p.deId});
     }
-    tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,deDono:S.clubes[p.deId]?.dono||null,paraDono:S.clubes[p.paraId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+    tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,salario:p.salario??null,deDono:S.clubes[p.deId]?.dono||null,paraDono:S.clubes[p.paraId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
     tx.set(propRef,{...p,status:'aceita',transfId:tRef.id,fechadoMs:Date.now()},{merge:true});
   });
 }
 
-async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
+async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao,salario,contraOk}){
   const J=janelaInfo();
   if(!J.aberta)throw new Error('A janela está fechada.');
   const jog=BJ.get(jid),de=eff(jid),c=S.clubes[paraId];
@@ -293,19 +554,25 @@ async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
   const troca=trocaId?BJ.get(trocaId):null;
   const p={jogadorId:jid,jogadorNome:jog.n,deId:de,paraId,tipo,valor:Math.round(valor),trocaId:trocaId||null,trocaNome:troca?troca.n:null,duracao:tipo==='emprestimo'?duracao:null,opcao:tipo==='emprestimo'?(opcao||null):null,status:'enviada',criadoMs:Date.now(),criadoPor:S.pessoa,janelaId:J.id};
   const ref=doc(collection(db,'propostas'));
+  const ped=salarioDe(jid);
+  if(tipo==='compra'&&(ped>0||salario!=null))p.salario=salario!=null?Math.round(salario):ped;
   if(de==='livres'){
     if(tipo!=='compra')throw new Error('Jogadores livres só podem ser contratados.');
     p.valor=jog.v;p.trocaId=null;p.trocaNome=null;
+    if(ped>0&&!contraOk){
+      const ch=Math.round(Math.pow(Math.min(1,(p.salario||0)/ped),1.5)*100);
+      if(h01('dl'+jid+'|'+janelaInfo().idx+'|'+(p.salario||0))*100>=ch){
+        const e=new Error(`${jog.n} recusou o salário de ${fmt(p.salario||0)}/mês (aceitação ${ch}%), mas aceita ${fmt(ped)}/mês.`);
+        e.contra={valor:jog.v,trocaId:null,salario:ped};throw e;
+      }
+    }
     await executar(p,ref);return 'Contratado!';
   }
   if((c.saldo||0)<p.valor)throw new Error('Saldo insuficiente.');
   const seller=S.clubes[de];
-  if(tipo==='compra'&&seller?.exigeTroca&&!troca)throw new Error(`${cn(de)} só vende com um jogador em troca.`);
   if(!seller?.dono){
-    const mult=S.cfg.multiplicadorIA;
-    const min=Math.round(jog.v*(tipo==='compra'?mult:0.15*mult));
-    const tv=troca?troca.v:0;
-    if(p.valor+tv<min)throw new Error(`${cn(de)} recusou. Mínimo: ${fmt(min)}${troca?' (contando a troca)':''}.`);
+    const av=avaliarIA(jog,de,tipo,paraId,p.valor,troca?troca.v:0,p.salario,troca,contraOk);
+    if(!av.ok){const e=new Error(av.msg);if(av.contra)e.contra=av.contra;throw e;}
     await executar(p,ref);return 'Aceito! Transferência concluída.';
   }
   validarLimites(p,J);
@@ -380,15 +647,18 @@ function vMercado(){
     <select data-f="pos"><option value="">Posição</option>${pos.map(p=>`<option ${f.pos===p?'selected':''}>${p}</option>`).join('')}</select>
     <input data-f="ovr" type="number" inputmode="numeric" placeholder="Overall mínimo" value="${esc(f.ovr)}">
     <label class="full" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="livres" style="width:auto" ${f.livres?'checked':''}> Só jogadores livres</label>
+    <label class="full" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="desejos" style="width:auto" ${f.desejos?'checked':''}> Só minha lista de desejos ★</label>
   </div><div id="lista"></div>`;
   renderLista();
 }
 function renderLista(){
   const el=$('#lista');if(!el)return;
   const f=S.f,q=f.q.trim().toLowerCase(),J=janelaInfo(),meus=meusClubes();
+  const des=desejosIds();
   let L=S.base.jogadores.filter(p=>{
     const c=eff(p.id);
-    return (!q||p.n.toLowerCase().includes(q))&&(!f.clube||c===f.clube)&&(!f.pos||p.p===f.pos)&&(!f.ovr||p.o>=+f.ovr)&&(!f.livres||c==='livres');
+    if(c==='aposentados')return false;
+    return (!q||p.n.toLowerCase().includes(q))&&(!f.clube||c===f.clube)&&(!f.pos||p.p===f.pos)&&(!f.ovr||p.o>=+f.ovr)&&(!f.livres||c==='livres')&&(!f.desejos||des.has(p.id));
   }).sort((a,b)=>b.o-a.o);
   const tot=L.length;L=L.slice(0,40*f.pag);
   el.innerHTML=`<div class="card">${L.map(p=>{
@@ -399,7 +669,7 @@ function renderLista(){
     else if(!J.aberta)btn='<button disabled>Janela fechada</button>';
     else if(!meus.length)btn='<button disabled>Sem clube</button>';
     else btn=`<button data-act="prop" data-id="${p.id}">Proposta</button>`;
-    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${btn}</div></div>`;
+    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${meus.length?`<button class="sec" data-act="desejar" data-id="${p.id}" title="Lista de desejos">${des.has(p.id)?'★':'☆'}</button>`:''}${btn}</div></div>`;
   }).join('')||'<div class="empty">Nenhum jogador encontrado.</div>'}</div>${tot>L.length?`<button class="sec" data-act="mais" style="width:100%">Mostrar mais (${tot-L.length})</button>`:''}`;
 }
 A.mais=()=>{S.f.pag++;renderLista();};
@@ -408,13 +678,15 @@ A.prop=({id})=>{
   const p=BJ.get(+id),c=eff(p.id),meus=meusClubes();
   if(!meus.length)throw new Error('Você não controla nenhum clube.');
   const dono=S.clubes[c]?.dono,ia=c!=='livres'&&!dono,mult=ia?S.cfg.multiplicadorIA:1;
-  const min=Math.round(p.v*mult);
-  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?` · clube sem dono, mínimo ${fmt(min)}`:''}${S.clubes[c]?.exigeTroca?' · exige jogador em troca':''}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small>
+  const min=ia?precoIA(p,c,'compra',meus[0].id):Math.round(p.v*mult);
+  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?' · o clube avalia a oferta e pode fazer contraproposta':''}${ia&&exigeTroca(c)?' · exige jogador em troca nesta janela':''}${tagSair(p.id)}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small>
     <label>Seu clube</label><select id="pf-clube">${meus.map(m=>`<option value="${m.id}">${esc(m.nome)} (${fmt(m.saldo||0)} · elenco ${(ROST[m.id]||[]).length}/${S.cfg.elencoMax})</option>`).join('')}</select>
     <label>Tipo</label><select id="pf-tipo">${c==='livres'?'<option value="compra">Contratação</option>':'<option value="compra">Compra</option><option value="emprestimo">Empréstimo</option>'}</select>
     <label>Valor (€)</label><input id="pf-val" type="number" inputmode="numeric" value="${min}" ${c==='livres'?'readonly':''}>
     <div id="pf-emp" style="display:none" class="grid2"><div><label>Janelas</label><select id="pf-dur"><option>1</option><option>2</option><option>3</option></select></div><div><label>Opção de compra (€)</label><input id="pf-opc" type="number" inputmode="numeric" placeholder="opcional"></div></div>
-    <div id="pf-tr-w"><label>Jogador de troca (${S.clubes[c]?.exigeTroca?'obrigatório':'opcional'})</label><select id="pf-troca"></select></div>
+    <div id="pf-tr-w"><label>Jogador de troca (${ia&&exigeTroca(c)?'obrigatório':'opcional'})</label><select id="pf-troca"></select></div>
+    <div id="pf-sal-w" style="${salarioDe(p.id)>0?'':'display:none'}"><label>Salário mensal oferecido (€) · ele pede ${fmt(salarioDe(p.id))}</label><input id="pf-sal" type="number" inputmode="numeric" value="${salarioDe(p.id)}"></div>
+    <div id="pf-chance"></div>
     <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="enviar" data-id="${p.id}" style="flex:1">Enviar</button></div>`);
   const fillTroca=()=>{
     const cid=$('#pf-clube').value;
@@ -429,15 +701,55 @@ A.prop=({id})=>{
     $('#pf-tr-w').style.display=emp?'none':'block';
     $('#pf-val').value=emp?Math.round(p.v*0.15*mult):min;
   };
+  const bar=()=>{
+    const w=$('#pf-chance');if(!w)return;
+    const tipo=$('#pf-tipo').value,cid=$('#pf-clube').value,val=+$('#pf-val').value||0,sal=$('#pf-sal-w').style.display==='none'?null:+$('#pf-sal').value;
+    let ch=null,nota='';
+    if(c==='livres'){const ped=salarioDe(p.id);ch=ped>0?Math.round(Math.pow(Math.min(1,(sal||0)/ped),1.5)*100):100;}
+    else if(ia){
+      const tr=tipo==='compra'&&$('#pf-troca').value?BJ.get(+$('#pf-troca').value):null;
+      ch=chanceIA(p,c,tipo,cid,val,tr?tr.v:0,sal).ch;
+      if(tipo==='compra'&&exigeTroca(c)&&!tr)nota=' · sem jogador em troca eles vão pedir um';
+    }
+    if(ch==null){w.innerHTML='<small>O dono do clube decide.</small>';return;}
+    const cor=ch<30?'#e5534b':ch<70?'#e0a030':'#3fb950';
+    w.innerHTML=`<div class="bar"><i style="width:${ch}%;background:${cor}"></i></div><small>Taxa de aceitação: <b>${ch}%</b>${nota}</small>`;
+  };
+  ['pf-clube','pf-tipo','pf-val','pf-troca','pf-sal','pf-dur'].forEach(i=>{const e=$('#'+i);if(e){e.addEventListener('input',bar);e.addEventListener('change',bar);}});
+  bar();
 };
 A.enviar=async({id})=>{
   const tipo=$('#pf-tipo').value;
-  const r=await enviarProposta({
+  const salOn=$('#pf-sal-w')&&$('#pf-sal-w').style.display!=='none'&&tipo==='compra';
+  const a={
     jid:+id,paraId:$('#pf-clube').value,tipo,valor:+$('#pf-val').value,
     trocaId:tipo==='compra'&&$('#pf-troca').value?+$('#pf-troca').value:null,
+    salario:salOn?(+$('#pf-sal').value||0):null,
     duracao:+$('#pf-dur').value,opcao:+$('#pf-opc').value||null
-  });
-  fechar();toast(r);
+  };
+  try{const r=await enviarProposta(a);fechar();toast(r);}
+  catch(e){
+    if(!e.contra)throw e;
+    if(confirm(e.message+'\n\nAceitar a contraproposta?')){
+      const c=e.contra;
+      const r=await enviarProposta({...a,valor:c.valor,trocaId:c.trocaId||a.trocaId,salario:c.salario!=null?c.salario:a.salario,contraOk:true});
+      fechar();toast(r);
+    }
+  }
+};
+A.aposentar=async({id})=>{
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const pid=+id,j=BJ.get(pid),de=eff(pid);
+  if(!clubeMeu(de))throw new Error('Esse jogador não é do seu clube.');
+  if(querSair(pid)!=='aposentar')throw new Error('Esse jogador não pediu para se aposentar.');
+  const d=S.clubes[de]?.dono;if(d&&banInfo(d))throw new Error('Você está em transferban nesta janela.');
+  if((ROST[de]||[]).length-1<S.cfg.elencoMin)throw new Error(`O elenco ficaria com menos de ${S.cfg.elencoMin} jogadores. Contrate antes.`);
+  if(!confirm(`Aposentar ${j.n}? Ele sai do elenco sem custo nem retorno.`))return;
+  const batch=writeBatch(db);
+  batch.set(doc(db,'jogadores',String(pid)),{clubeId:'aposentados'});
+  batch.set(doc(collection(db,'transferencias')),{tipo:'aposentadoria',jogadorId:pid,jogadorNome:j.n,deId:de,paraId:'aposentados',valor:0,trocaId:null,trocaNome:null,deDono:d||null,paraDono:null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+  await batch.commit();
+  toast(j.n+' se aposentou.');
 };
 
 /* ============ Venda pelo dono ============ */
@@ -487,14 +799,14 @@ function cardProp(p){
   const st=propStatus(p),eDono=clubeMeu(p.deId),eComp=clubeMeu(p.paraId);
   let ac='';
   const venda=p.origem==='venda';
-  if(venda&&st==='enviada'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
+  if(venda&&st==='enviada'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar</button>${p.bot?`<button class="sec" data-act="negociar" data-id="${p.id}">Negociar</button>`:''}<button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
   else if(venda&&st==='enviada'&&eDono)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
   else if(st==='enviada'&&eDono)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar</button><button class="sec" data-act="pPedir" data-id="${p.id}">Pedir jogador</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
   else if(st==='enviada'&&eComp)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
   else if(st==='contraproposta'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar troca</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
   else if(st==='contraproposta'&&eDono)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
   const emp=p.tipo==='emprestimo';
-  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?'Oferta de venda':'Compra'}: ${esc(p.jogadorNome)}</b><small>${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span></div>`;
+  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span></div>`;
 }
 function vPropostas(){
   const av=avisos();
@@ -552,10 +864,11 @@ function vClubes(){
   const comp=tr.filter(t=>t.paraId===sel).length,vend=tr.filter(t=>t.deId===sel).length;
   const emps=S.emps.filter(e=>(e.deId===sel||e.paraId===sel)&&e.status==='ativo');
   $('#main').innerHTML=`<select data-f="verClube">${todos.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}${x.dono?' · '+PESSOAS[x.dono].nome:''}</option>`).join('')}</select>
-  <div class="card"><h3>${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${c.exigeTroca?'<div class="mut">Só vende com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
+  <div class="card"><h3>${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${!c.dono&&exigeTroca(c.id)?'<div class="mut">Nesta janela só negocia com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
+  ${(S.premios||[]).some(x=>x.clubeId===sel)?`<div class="sec-t">Verbas recebidas</div><div class="card">${S.premios.filter(x=>x.clubeId===sel).slice(0,6).map(x=>`<div class="row"><div class="pl"><b>${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div></div>`).join('')}</div>`:''}
   ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
   ${blocoSalarios(sel)}
-  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>`<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${clubeMeu(sel)&&J.aberta&&!S.ov[p.id]?.origemId?`<button class="sec" data-act="vender" data-id="${p.id}">Vender</button>`:''}${S.pessoa==='neno'?`<button class="sec" data-act="salario" data-id="${p.id}">Salário</button>`:''}</div></div>`).join('')}</div>`;
+  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>`<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${clubeMeu(sel)&&J.aberta&&!S.ov[p.id]?.origemId?`<button class="sec" data-act="vender" data-id="${p.id}">Vender</button>`:''}${querSair(p.id)==='aposentar'&&clubeMeu(sel)?`<button class="bad" data-act="aposentar" data-id="${p.id}">Aposentar</button>`:''}${S.pessoa==='neno'?`<button class="sec" data-act="salario" data-id="${p.id}">Salário</button>`:''}</div></div>`).join('')}</div>`;
 }
 A.devolver=async({id})=>{
   const e=S.emps.find(x=>x.id===id),J=janelaInfo();
@@ -590,14 +903,14 @@ A.opcao=async({id})=>{
 };
 
 /* ============ Feed ============ */
-const ICO={compra:'🔁',emprestimo:'🤝',devolucao:'↩️'};
+const ICO={compra:'🔁',emprestimo:'🤝',devolucao:'↩️',aposentadoria:'🧓'};
 function vFeed(){
   const f=S.f.feedPessoa;
   let L=S.transf;
   if(f)L=L.filter(t=>donoDe(t,'de')===f||donoDe(t,'para')===f);
   L=L.slice(0,80);
   const lado=(t,l)=>esc(cn(l==='de'?t.deId:t.paraId))+esc(abr(donoDe(t,l)));
-  $('#main').innerHTML=`<select data-f="feedPessoa"><option value="">Todos os competidores</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${f===k?'selected':''}>${PESSOAS[k].nome} (${PESSOAS[k].abr})</option>`).join('')}</select>
+  $('#main').innerHTML=`${resumoHTML()}<select data-f="feedPessoa"><option value="">Todos os competidores</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${f===k?'selected':''}>${PESSOAS[k].nome} (${PESSOAS[k].abr})</option>`).join('')}</select>
   <div class="card">${L.map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${lado(t,'de')} → ${lado(t,'para')}${t.valor?' · '+fmt(t.valor):''}${t.trocaNome?' · troca: '+esc(t.trocaNome):''} · ${dt(t.criadoMs)}</small></div>${t.desfeita?'<span class="tag recusada">desfeita</span>':S.pessoa==='neno'?`<span class="tag ${t.aplicada?'aplicada':'enviada'}">${t.aplicada?'no OPF':'pendente'}</span>`:''}</div>`).join('')||'<div class="empty">Nenhuma transferência.</div>'}</div>`;
 }
 
@@ -632,23 +945,27 @@ function vAdmin(){
   </div>
   <div class="sec-t">Pendentes no OPF (${pend.length})</div><div class="card">
     ${pend.slice(0,30).map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.trocaNome?' · troca: '+esc(t.trocaNome):''}</small></div>${t.tipo!=='devolucao'?`<button class="bad" data-act="desfazer" data-id="${t.id}">Desfazer</button>`:''}</div>`).join('')||'<div class="empty">Nada pendente.</div>'}
-    ${pend.length?`<div class="acts"><button class="sec" data-act="copiar">Copiar lista</button><button class="ok" data-act="marcar">Marcar todas como aplicadas</button></div>`:''}
+    ${pend.length?`<div class="acts"><button class="sec" data-act="copiar">Copiar lista</button><button class="sec" data-act="exportarOpf">Exportar JSON</button><button class="ok" data-act="marcar">Marcar todas como aplicadas</button></div>`:''}
   </div>
+  <div class="sec-t">Mercado dos bots</div><div class="card"><div class="acts"><button class="ok" data-act="ofertasBots" style="flex:1">Gerar ofertas dos bots</button><button class="sec" data-act="movBots" style="flex:1">Movimentar bots</button></div><small>As ofertas aos competidores também saem sozinhas durante a janela (a cada 3 dias) e valem 3 dias. "Movimentar bots" registra poucas trocas entre clubes sem dono.</small></div>
   ${adminSalarios()}
   <div class="sec-t">Empréstimos ativos (${emps.length})</div><div class="card">${emps.map(cardEmp).join('')||'<div class="empty">Nenhum.</div>'}</div>
   <div class="sec-t">Clubes e donos</div><div class="card">
     ${faltam?`<button class="ok" data-act="seed" style="width:100%;margin-bottom:8px">Inicializar ${faltam} clube(s) a partir do dados.json</button>`:''}
-    ${clubes.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}</small></div><div class="r"><select data-chg="setDono" data-id="${x.id}" style="width:130px"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select><label style="display:flex;gap:6px;align-items:center;margin:0;font-size:12.5px"><input type="checkbox" style="width:auto" data-chg="setExige" data-id="${x.id}" ${x.exigeTroca?'checked':''}> exige troca</label><button class="sec" data-act="saldo" data-id="${x.id}">Editar saldo</button></div></div>`).join('')||'<div class="empty">Sem clubes.</div>'}
+    ${clubes.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}</small></div><div class="r"><select data-chg="setDono" data-id="${x.id}" style="width:130px"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select>${!x.dono&&exigeTroca(x.id)?'<span class="tag enviada">exige troca</span>':''}<button class="sec" data-act="saldo" data-id="${x.id}">Editar saldo</button></div></div>`).join('')||'<div class="empty">Sem clubes.</div>'}
   </div>
   <div class="sec-t">Campeonatos</div><div class="card">
-    ${S.camps.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${x.ativo?'em andamento':'encerrado'}${x.congelado?' · elenco congelado':' · acompanha as janelas'}</small></div><div class="r"><button class="sec" data-act="campAtivo" data-id="${x.id}">${x.ativo?'Encerrar':'Reabrir'}</button><button class="sec" data-act="campCongelar" data-id="${x.id}">${x.congelado?'Descongelar':'Congelar'}</button></div></div>`).join('')||'<div class="empty">Nenhum campeonato.</div>'}
+    ${S.camps.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${x.ativo?'em andamento':'encerrado'}${x.congelado?' · elenco congelado':' · acompanha as janelas'}</small></div><div class="r"><button class="sec" data-act="campFases" data-id="${x.id}">Fases</button><button class="sec" data-act="campAtivo" data-id="${x.id}">${x.ativo?'Encerrar':'Reabrir'}</button><button class="sec" data-act="campCongelar" data-id="${x.id}">${x.congelado?'Descongelar':'Congelar'}</button></div></div>`).join('')||'<div class="empty">Nenhum campeonato.</div>'}
     <button class="sec" data-act="campNovo" style="width:100%;margin-top:8px">Novo campeonato</button>
   </div>
-  <div class="sec-t">Lançar prêmio</div><div class="card">
-    <label>Campeonato</label><select id="pr-camp"><option value="">(nenhum)</option>${S.camps.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
-    <label>Clube</label><select id="pr-clube">${clubes.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
-    <div class="grid2"><div><label>Valor (€)</label><input id="pr-val" type="number" inputmode="numeric"></div><div><label>Descrição</label><input id="pr-desc" placeholder="ex.: campeão"></div></div>
-    <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Lançar prêmio</button>
+  <div class="sec-t">Adicionar verba</div><div class="card">
+    <label>Clube / competidor</label><select id="pr-clube">${clubes.slice().sort((a,b)=>(b.dono?1:0)-(a.dono?1:0)||a.nome.localeCompare(b.nome)).map(x=>`<option value="${x.id}">${esc(x.nome)}${x.dono?' · '+esc(PESSOAS[x.dono].nome):''}</option>`).join('')}</select>
+    <label>Campeonato</label><select id="pr-camp" data-chg="verbaCamp"><option value="">(nenhum)</option>${S.camps.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
+    <label>Fase alcançada</label><select id="pr-fase" data-chg="verbaFase"><option value="">(livre)</option></select>
+    <div class="grid2"><div><label>Valor (€)</label><input id="pr-val" type="number" inputmode="numeric"></div><div><label>Descrição</label><input id="pr-desc" placeholder="ex.: chegou às quartas"></div></div>
+    <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Adicionar verba</button>
+    <small>Cadastre a premiação de cada fase em Campeonatos → Fases (ex.: Oitavas=500000). Aí é só escolher a fase e o valor já vem preenchido.</small>
+    ${(S.premios||[]).slice(0,8).map(x=>`<div class="row"><div class="pl"><b>${esc(cn(x.clubeId))} · ${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div><button class="sec" data-act="premioDesfazer" data-id="${x.id}">Desfazer</button></div>`).join('')}
   </div>`;
 }
 const num=(id,d)=>{const v=parseFloat($(id).value);return Number.isFinite(v)?v:d;};
@@ -682,7 +999,7 @@ A.seed=async()=>{
   const falta=S.base.clubes.filter(x=>!S.clubes[x.id]);
   for(let i=0;i<falta.length;i+=400){
     const b=writeBatch(db);
-    falta.slice(i,i+400).forEach(x=>b.set(doc(db,'clubes',x.id),{nome:x.nome,porte:x.porte||1,saldo:x.saldo||0,dono:null,exigeTroca:!!x.exigeTroca}));
+    falta.slice(i,i+400).forEach(x=>b.set(doc(db,'clubes',x.id),{nome:x.nome,porte:x.porte||1,saldo:x.saldo||0,dono:null}));
     await b.commit();
   }
   toast('Clubes inicializados.');
@@ -698,6 +1015,19 @@ A.copiar=async()=>{
   const t=S.transf.filter(x=>!x.aplicada&&!x.desfeita).map(x=>`${x.tipo}: ${x.jogadorNome} (${cn(x.deId)} -> ${cn(x.paraId)})${x.trocaNome?' + troca '+x.trocaNome:''}`).join('\n');
   await navigator.clipboard.writeText(t);toast('Lista copiada.');
 };
+A.exportarOpf=()=>{
+  const L=S.transf.filter(x=>!x.aplicada&&!x.desfeita).slice().sort((a,b)=>a.criadoMs-b.criadoMs);
+  const mov=[];
+  for(const x of L){
+    if(x.tipo==='aposentadoria'){mov.push({acao:'aposentar',jogadorId:x.jogadorId,jogador:x.jogadorNome,deId:x.deId});continue;}
+    mov.push({acao:x.tipo==='emprestimo'?'emprestar':x.tipo==='devolucao'?'devolver':'transferir',jogadorId:x.jogadorId,jogador:x.jogadorNome,deId:x.deId,de:cn(x.deId),paraId:x.paraId,para:cn(x.paraId)});
+    if(x.trocaId)mov.push({acao:'transferir',jogadorId:x.trocaId,jogador:x.trocaNome,deId:x.paraId,de:cn(x.paraId),paraId:x.deId,para:cn(x.deId)});
+  }
+  const blob=new Blob([JSON.stringify({versaoSite:VERSAO,geradoEm:new Date().toISOString(),movimentos:mov,ids:L.map(x=>x.id)},null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='movimentos-opf.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  toast(mov.length+' movimento(s) exportado(s).');
+};
 A.marcar=async()=>{
   const L=S.transf.filter(x=>!x.aplicada&&!x.desfeita);
   for(let i=0;i<L.length;i+=400){
@@ -712,7 +1042,7 @@ A.desfazer=async({id})=>{
   const t=S.transf.find(x=>x.id===id);
   if(!t)throw new Error('Transferência não encontrada.');
   if(t.aplicada||t.desfeita)throw new Error('Essa transferência já foi aplicada no OPF ou desfeita.');
-  if(t.tipo==='devolucao')throw new Error('Devolução não pode ser desfeita.');
+  if(t.tipo==='devolucao'||t.tipo==='aposentadoria')throw new Error('Esse tipo de transferência não pode ser desfeito.');
   if(!confirm(`Desfazer: ${t.jogadorNome} volta para ${cn(t.deId)} e o dinheiro (${fmt(t.valor)}) é devolvido?`))return;
   const refJ=doc(db,'jogadores',String(t.jogadorId));
   const refB=doc(db,'clubes',t.paraId);
@@ -742,7 +1072,6 @@ A.desfazer=async({id})=>{
   });
   toast('Transferência desfeita.');
 };
-A.setExige=async(d,el)=>{await updateDoc(doc(db,'clubes',d.id),{exigeTroca:el.checked});};
 A.salario=async({id})=>{
   const p=BJ.get(+id);
   const v=prompt('Salário mensal de '+p.n+' (€, 0 = sem salário):',salarioDe(p.id));
@@ -800,15 +1129,47 @@ A.campNovo=async()=>{
 };
 A.campAtivo=async({id})=>{const c=S.camps.find(x=>x.id===id);await updateDoc(doc(db,'campeonatos',id),{ativo:!c.ativo});};
 A.campCongelar=async({id})=>{const c=S.camps.find(x=>x.id===id);await updateDoc(doc(db,'campeonatos',id),{congelado:!c.congelado});};
+A.verbaCamp=(d,el)=>{
+  const c=S.camps.find(x=>x.id===el.value);
+  $('#pr-fase').innerHTML='<option value="">(livre)</option>'+Object.entries(c?.fases||{}).map(([k,v])=>`<option value="${esc(k)}">${esc(k)} · ${fmt(v)}</option>`).join('');
+};
+A.verbaFase=(d,el)=>{
+  const c=S.camps.find(x=>x.id===$('#pr-camp').value),v=c?.fases?.[el.value];
+  if(v!=null){$('#pr-val').value=v;if(!$('#pr-desc').value)$('#pr-desc').value=el.value;}
+};
+A.campFases=async({id})=>{
+  const c=S.camps.find(x=>x.id===id);
+  const atual=Object.entries(c.fases||{}).map(([k,v])=>k+'='+v).join('; ');
+  const t=prompt('Premiação por fase, no formato Fase=valor separado por ; (valor em euros, só números).\nEx.: Oitavas=500000; Quartas=800000; Semi=1200000; Campeão=3000000',atual);
+  if(t===null)return;
+  const fases={};
+  for(const parte of t.split(/[;\n]/)){
+    const m=parte.trim().match(/^(.+?)\s*=\s*([\d.,]+)$/);
+    if(!m)continue;
+    const v=parseFloat(m[2].replace(/\./g,'').replace(',','.'));
+    if(Number.isFinite(v)&&v>=0)fases[m[1].trim()]=Math.round(v);
+  }
+  await updateDoc(doc(db,'campeonatos',id),{fases});
+  toast(Object.keys(fases).length+' fase(s) salva(s).');
+};
 A.premio=async()=>{
-  const clube=$('#pr-clube').value,valor=num('#pr-val',0),camp=$('#pr-camp').value;
+  const clube=$('#pr-clube').value,valor=num('#pr-val',0),camp=$('#pr-camp').value,fase=$('#pr-fase').value;
   if(!clube||valor<=0)throw new Error('Escolha o clube e um valor maior que zero.');
   const b=writeBatch(db);
   b.update(doc(db,'clubes',clube),{saldo:increment(Math.round(valor))});
-  b.set(doc(collection(db,'premios')),{clubeId:clube,campeonatoId:camp||null,valor:Math.round(valor),descricao:$('#pr-desc').value||'',em:Date.now()});
+  b.set(doc(collection(db,'premios')),{clubeId:clube,campeonatoId:camp||null,fase:fase||null,valor:Math.round(valor),descricao:$('#pr-desc').value||'',em:Date.now()});
   await b.commit();
   $('#pr-val').value='';$('#pr-desc').value='';
-  toast(`Prêmio de ${fmt(valor)} lançado para ${cn(clube)}.`);
+  toast(`Verba de ${fmt(valor)} adicionada a ${cn(clube)}.`);
+};
+A.premioDesfazer=async({id})=>{
+  const x=(S.premios||[]).find(y=>y.id===id);if(!x)return;
+  if(!confirm(`Desfazer a verba de ${fmt(x.valor)} de ${cn(x.clubeId)}? O valor sai do saldo do clube.`))return;
+  const b=writeBatch(db);
+  b.update(doc(db,'clubes',x.clubeId),{saldo:increment(-x.valor)});
+  b.delete(doc(db,'premios',id));
+  await b.commit();
+  toast('Verba desfeita.');
 };
 
 /* ============ Eventos ============ */
@@ -826,7 +1187,7 @@ document.addEventListener('change',async e=>{
 document.addEventListener('input',e=>{
   const k=e.target.dataset?.f;if(!k)return;
   S.f[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
-  if(k==='verClube'||k==='feedPessoa'){renderMain();return;}
+  if(k==='verClube'||k==='feedPessoa'||k==='resumoJ'){renderMain();return;}
   S.f.pag=1;renderLista();
 });
 document.addEventListener('keydown',e=>{
@@ -843,6 +1204,7 @@ function ouvir(){
   lista('propostas',s=>{S.props=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   lista('transferencias',s=>{S.transf=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   lista('emprestimos',s=>{S.emps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
+  lista('premios',s=>{S.premios=docs(s).sort((a,b)=>(b.em||0)-(a.em||0));});
   lista('campeonatos',s=>{S.camps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   unsubs.push(onSnapshot(doc(db,'config','salarios'),s=>{S.salarios=s.data()||{};refresh();},err=>console.error('salarios',err)));
   unsubs.push(onSnapshot(doc(db,'config','cobrancas'),s=>{S.cobr=s.data()||{};refresh();},err=>console.error('cobrancas',err)));
@@ -870,11 +1232,11 @@ async function iniciar(){
     const k=porEmail(u.email);
     if(!k){signOut(auth);return;}
     S.pessoa=k;S.tab='mercado';
-    shell();ouvir();
+    shell();ouvir();S._pronto=0;setTimeout(()=>{S._pronto=1;gerarOfertasBots().catch(console.error);},6000);
   });
 }
 iniciar();
-setInterval(()=>{if(S.pessoa)chrome();},60000);
+setInterval(()=>{if(S.pessoa){chrome();gerarOfertasBots().catch(()=>{});}},60000);
 </script>
 </body>
 </html>
