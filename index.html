@@ -91,7 +91,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='2.5';
+const VERSAO='2.6';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -964,6 +964,13 @@ function vAdmin(){
     ${pend.slice(0,30).map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.trocaNome?' · troca: '+esc(t.trocaNome):''}</small></div>${t.tipo!=='devolucao'?`<button class="bad" data-act="desfazer" data-id="${t.id}">Desfazer</button>`:''}</div>`).join('')||'<div class="empty">Nada pendente.</div>'}
     ${pend.length?`<div class="acts"><button class="sec" data-act="copiar">Copiar lista</button><button class="sec" data-act="exportarOpf">Exportar JSON</button><button class="ok" data-act="marcar">Marcar todas como aplicadas</button></div>`:''}
   </div>
+  <div class="sec-t">Manutenção</div><div class="card">
+    <label>Clube ou competidor</label><select id="mt-alvo"><option value="">Escolha…</option><optgroup label="Competidores">${Object.keys(PESSOAS).map(k=>`<option value="p:${k}">${PESSOAS[k].nome}</option>`).join('')}</optgroup><optgroup label="Clubes">${clubes.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(x=>`<option value="c:${x.id}">${esc(x.nome)}${x.dono?' · '+esc(PESSOAS[x.dono].nome):''}</option>`).join('')}</optgroup></select>
+    <button class="sec" data-act="desfazerAlvo" style="width:100%;margin-top:8px">Desfazer transferências dele</button>
+    <button class="sec" data-act="limparFeed" style="width:100%;margin-top:8px">Limpar feed de todos</button>
+    <button class="bad" data-act="restaurarTudo" style="width:100%;margin-top:8px">Restaurar tudo do zero (mantém donos)</button>
+    <small>Desfazer ignora o que já foi aplicado no OPF. "Limpar feed" só apaga o histórico. "Restaurar" volta elencos e saldos ao dados.json.</small>
+  </div>
   <div class="sec-t">Mercado dos bots</div><div class="card"><div class="acts"><button class="ok" data-act="ofertasBots" style="flex:1">Gerar ofertas dos bots</button><button class="sec" data-act="movBots" style="flex:1">Movimentar bots</button></div><small>As ofertas aos competidores também saem sozinhas durante a janela (a cada 3 dias) e valem 3 dias. "Movimentar bots" registra poucas trocas entre clubes sem dono.</small></div>
   ${adminSalarios()}
   <div class="sec-t">Empréstimos ativos (${emps.length})</div><div class="card">${emps.map(cardEmp).join('')||'<div class="empty">Nenhum.</div>'}</div>
@@ -1054,18 +1061,23 @@ A.marcar=async()=>{
   }
   toast('Marcadas como aplicadas.');
 };
-A.desfazer=async({id})=>{
-  if(S.pessoa!=='neno')throw new Error('Só o admin.');
-  const t=S.transf.find(x=>x.id===id);
-  if(!t)throw new Error('Transferência não encontrada.');
+async function desfazerTransf(t){
   if(t.aplicada||t.desfeita)throw new Error('Essa transferência já foi aplicada no OPF ou desfeita.');
-  if(t.tipo==='devolucao'||t.tipo==='aposentadoria')throw new Error('Esse tipo de transferência não pode ser desfeito.');
-  if(!confirm(`Desfazer: ${t.jogadorNome} volta para ${cn(t.deId)} e o dinheiro (${fmt(t.valor)}) é devolvido?`))return;
+  if(t.tipo==='devolucao')throw new Error('Devolução não pode ser desfeita.');
   const refJ=doc(db,'jogadores',String(t.jogadorId));
+  const refTr=doc(db,'transferencias',t.id);
+  if(t.tipo==='aposentadoria'){
+    await runTransaction(db,async tx=>{
+      const sTr=await tx.get(refTr);
+      if(sTr.data().desfeita||sTr.data().aplicada)throw new Error('Essa transferência já foi aplicada ou desfeita.');
+      tx.set(refJ,{clubeId:t.deId});
+      tx.update(refTr,{desfeita:true,desfeitaMs:Date.now()});
+    });
+    return;
+  }
   const refB=doc(db,'clubes',t.paraId);
   const refS=t.deId!=='livres'?doc(db,'clubes',t.deId):null;
   const refT=t.trocaId?doc(db,'jogadores',String(t.trocaId)):null;
-  const refTr=doc(db,'transferencias',id);
   await runTransaction(db,async tx=>{
     const sJ=await tx.get(refJ);
     const sB=await tx.get(refB);
@@ -1087,7 +1099,67 @@ A.desfazer=async({id})=>{
     if(eId)tx.update(doc(db,'emprestimos',eId),{status:'cancelado',encerradoMs:Date.now()});
     tx.update(refTr,{desfeita:true,desfeitaMs:Date.now()});
   });
+}
+A.desfazer=async({id})=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const t=S.transf.find(x=>x.id===id);
+  if(!t)throw new Error('Transferência não encontrada.');
+  if(!confirm(`Desfazer: ${t.jogadorNome} volta para ${cn(t.deId)} e o dinheiro (${fmt(t.valor||0)}) é devolvido?`))return;
+  await desfazerTransf(t);
   toast('Transferência desfeita.');
+};
+
+/* ============ Manutenção (admin) ============ */
+async function apagarLote(col,ids){
+  for(let i=0;i<ids.length;i+=400){
+    const b=writeBatch(db);
+    ids.slice(i,i+400).forEach(id=>b.delete(doc(db,col,id)));
+    await b.commit();
+  }
+}
+A.limparFeed=async()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const n=S.transf.length,pend=S.transf.filter(t=>!t.aplicada&&!t.desfeita).length;
+  if(!n)throw new Error('O feed já está vazio.');
+  if(!confirm(`Apagar as ${n} transferências do feed para todos?${pend?`\n\nATENÇÃO: ${pend} ainda estão pendentes no OPF e sairão da lista.`:''}\n\nOs jogadores e saldos NÃO voltam ao que eram: só o histórico some.`))return;
+  await apagarLote('transferencias',S.transf.map(x=>x.id));
+  toast('Feed limpo.');
+};
+A.desfazerAlvo=async()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const v=$('#mt-alvo').value;if(!v)throw new Error('Escolha um clube ou competidor.');
+  const [k,id]=v.split(':');
+  const alvo=t=>k==='p'?(donoDe(t,'de')===id||donoDe(t,'para')===id):(t.deId===id||t.paraId===id);
+  const todas=S.transf.filter(t=>!t.desfeita&&t.tipo!=='devolucao'&&alvo(t));
+  const L=todas.filter(t=>!t.aplicada).sort((a,b)=>b.criadoMs-a.criadoMs);
+  const ap=todas.length-L.length;
+  if(!L.length)throw new Error(ap?`As ${ap} transferência(s) já foram aplicadas no OPF e não podem ser desfeitas aqui.`:'Nenhuma transferência para desfazer.');
+  const nome=k==='p'?PESSOAS[id].nome:cn(id);
+  if(!confirm(`Desfazer ${L.length} transferência(s) de ${nome}? Jogadores voltam e o dinheiro é devolvido.${ap?`\n(${ap} já aplicada(s) no OPF serão ignoradas.)`:''}`))return;
+  let ok=0,falhas=0;
+  for(const t of L){try{await desfazerTransf(t);ok++;}catch(e){falhas++;console.warn(e);}}
+  toast(`${ok} desfeita(s)${falhas?` · ${falhas} não puderam ser desfeitas (jogador mudou de clube depois)`:''}.`);
+};
+A.restaurarTudo=async()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const t=prompt('RESTAURAR DO ZERO: apaga transferências, propostas, empréstimos, verbas, trocas de clube e punições, e devolve o saldo inicial de cada clube. Os donos, campeonatos e configurações ficam.\n\nDigite ZERAR para confirmar:');
+  if(t===null)return;
+  if(t.trim().toUpperCase()!=='ZERAR')throw new Error('Cancelado: você precisa digitar ZERAR.');
+  await apagarLote('transferencias',S.transf.map(x=>x.id));
+  await apagarLote('propostas',S.props.map(x=>x.id));
+  await apagarLote('emprestimos',S.emps.map(x=>x.id));
+  await apagarLote('premios',(S.premios||[]).map(x=>x.id));
+  await apagarLote('jogadores',Object.keys(S.ov));
+  const cl=Object.values(S.clubes);
+  for(let i=0;i<cl.length;i+=400){
+    const b=writeBatch(db);
+    cl.slice(i,i+400).forEach(c=>b.update(doc(db,'clubes',c.id),{saldo:BC[c.id]?.saldo??0,pagos:{},desejos:[]}));
+    await b.commit();
+  }
+  await setDoc(doc(db,'config','punicoes'),{pessoas:{},aplicadas:{}});
+  await setDoc(doc(db,'config','cobrancas'),{meses:{}});
+  for(const k in _gerou)delete _gerou[k];
+  toast('Tudo restaurado do zero. Donos mantidos.');
 };
 A.salario=async({id})=>{
   const p=BJ.get(+id);
