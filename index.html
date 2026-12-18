@@ -82,38 +82,20 @@ const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:pe
 
 /* ============ Constantes ============ */
 const PESSOAS={
-  neno:{nome:'Neno',email:'neno@janela.app'},
-  kazimiro:{nome:'Kazimiro',email:'kazimiro@janela.app'},
-  keirrison:{nome:'Keirrison',email:'keirrison@janela.app'}
+  neno:{nome:'Neno',abr:'NEN',email:'neno@janela.app'},
+  kazimiro:{nome:'Kazimiro',abr:'KAZ',email:'kazimiro@janela.app'},
+  keirrison:{nome:'Keirrison',abr:'KEI',email:'keirrison@janela.app'}
 };
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
-function comTimeout(ms){const c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal;}
-async function enviarEmail(alvo,titulo,msg){
-  const r=await fetch('https://formsubmit.co/ajax/'+String(alvo).trim(),{
-    method:'POST',
-    signal:comTimeout(15000),
-    headers:{'Content-Type':'application/json','Accept':'application/json'},
-    body:JSON.stringify({_subject:'Janela: '+titulo,name:'Janela de Transferências',message:msg,_captcha:'false'})
-  });
-  return r.json();
-}
-function avisar(pessoa,titulo,msg){
-  try{
-    const alvo=(S.contatos||{})[pessoa];if(!alvo)return;
-    enviarEmail(alvo,titulo,msg).then(j=>{if(j&&String(j.success)!=='true')console.warn('FormSubmit:',j);}).catch(e=>console.warn('aviso por e-mail falhou',e));
-  }catch(e){}
-}
-function avisarDono(clubeId,titulo,msg){
-  const d=S.clubes[clubeId]?.dono;
-  if(d&&d!==S.pessoa)avisar(d,titulo,msg);
-}
-const VERSAO='1.8';
+const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
+const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
+const VERSAO='2.0';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
 
 /* ============ Estado ============ */
-const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},tab:'mercado',f:{q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:''}};
+const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},salarios:{},cobr:{},pun:{},tab:'mercado',f:{q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:'',feedPessoa:''}};
 let BJ=new Map(), BC={}, ROST={}, unsubs=[];
 const A={};
 
@@ -176,15 +158,84 @@ function avisos(){
     if((st==='vence'||st==='devolucao')&&(me==='neno'||clubeMeu(e.deId)||clubeMeu(e.paraId)))
       out.push({k:'emp',t:`Empréstimo de ${e.jogadorNome}: ${EMP_TXT[st]}`});
   }
+  for(const c of meusClubes()){
+    for(const m of Object.keys(S.cobr.meses||{})){
+      if(!totalSalarios(c.id)&&!c.pagos?.[pkey(m)])continue;
+      const st=statusSal(c,m);
+      if(st==='pendente'||st==='atrasado')out.push({k:'emp',t:`Salários de ${c.nome} (${mesTxt(m)}): ${st==='atrasado'?'ATRASADO':'pagar até '+dataBR(S.cobr.meses[m].prazoMs)}`});
+    }
+  }
   if(me==='neno'){const n=S.transf.filter(t=>!t.aplicada&&!t.desfeita).length;if(n)out.push({k:'opf',t:`${n} transferência(s) pendente(s) no OPF`,n});}
   return out;
 }
 
+/* ============ Salários e transferban ============ */
+const mesId=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+const mesTxt=m=>m.slice(5)+'/'+m.slice(0,4);
+const pkey=m=>'m'+m.replace('-','');
+const salarioDe=pid=>{const o=S.salarios['j'+pid];if(o!=null)return +o||0;return +(BJ.get(+pid)?.s)||0;};
+const totalSalarios=cid=>(ROST[cid]||[]).reduce((t,p)=>t+salarioDe(p.id),0);
+const dataBR=ms=>new Date(ms).toLocaleDateString('pt-BR');
+function statusSal(c,m){
+  const prazo=S.cobr.meses?.[m]?.prazoMs||0,pg=c.pagos?.[pkey(m)];
+  if(pg)return pg.ms>prazo?'pago-atrasado':'pago';
+  return Date.now()>prazo?'atrasado':'pendente';
+}
+const idxLabel=i=>String(MESES[((i%6)+6)%6]).padStart(2,'0')+'/'+Math.floor(i/6);
+function banInfo(pessoa){
+  const b=S.pun.pessoas?.[pessoa];if(!b)return null;
+  const J=janelaInfo();
+  return(J.idx>=b.de&&J.idx<=b.ate)?b:null;
+}
+function blocoSalarios(cid){
+  const c=S.clubes[cid],total=totalSalarios(cid);
+  const meses=Object.keys(S.cobr.meses||{}).sort().reverse().slice(0,3);
+  if(!total&&!meses.length)return '';
+  const podePagar=clubeMeu(cid)||S.pessoa==='neno';
+  const linhas=meses.map(m=>{
+    const st=statusSal(c,m),prazo=S.cobr.meses[m].prazoMs,pg=c.pagos?.[pkey(m)];
+    const val=pg?pg.valor:total;
+    if(!val&&!pg)return '';
+    const cls=st==='pago'?'aplicada':(st==='atrasado'?'recusada':'enviada');
+    const txt=st==='pago-atrasado'?'pago com atraso':st;
+    return `<div class="row"><div class="pl"><b>${mesTxt(m)} · ${fmt(val)}</b><small>prazo ${dataBR(prazo)}</small></div><div class="r"><span class="tag ${cls}">${txt}</span>${!pg&&podePagar?`<button class="ok" data-act="pagar" data-mes="${m}" data-id="${cid}">Pagar</button>`:''}</div></div>`;
+  }).join('');
+  return `<div class="sec-t">Salários dos jogadores</div><div class="card"><div class="mut">Total mensal do elenco: <b>${fmt(total)}</b></div>${linhas||'<div class="empty">Nenhuma cobrança aberta.</div>'}</div>`;
+}
+function adminSalarios(){
+  const meses=Object.keys(S.cobr.meses||{}).sort().reverse().slice(0,3);
+  const donos=Object.values(S.clubes).filter(c=>c.dono).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const ap=S.pun.aplicadas||{};
+  const blocos=meses.map(m=>{
+    const prazo=S.cobr.meses[m].prazoMs;
+    const linhas=donos.map(c=>{
+      const tot=totalSalarios(c.id),pg=c.pagos?.[pkey(m)];
+      if(!tot&&!pg)return '';
+      const st=statusSal(c,m),val=pg?pg.valor:tot,key=pkey(m)+'_'+c.id;
+      const cls=st==='pago'?'aplicada':(st==='atrasado'?'recusada':'enviada');
+      const btnPagar=!pg?`<button class="ok" data-act="pagar" data-mes="${m}" data-id="${c.id}">Marcar pago</button>`:'';
+      const atrasou=st==='atrasado'||st==='pago-atrasado';
+      const btnInf=ap[key]?'<span class="tag recusada">infração aplicada</span>':(atrasou?`<button class="bad" data-act="infracao" data-mes="${m}" data-id="${c.id}">Aplicar infração</button>`:'');
+      return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${esc(c.nome)}${esc(abr(c.dono))}</b><small>${fmt(val)}</small></div><div class="r"><span class="tag ${cls}">${st==='pago-atrasado'?'pago com atraso':st}</span>${btnPagar}${btnInf}</div></div>`;
+    }).join('');
+    return `<div class="sec-t">${mesTxt(m)} · prazo ${dataBR(prazo)}</div><div class="card">${linhas||'<div class="empty">Sem salários a cobrar.</div>'}<div class="acts"><button class="sec" data-act="cobrar" data-mes="${m}">Mudar prazo</button></div></div>`;
+  }).join('');
+  const pessoas=Object.keys(PESSOAS).map(k=>{
+    const b=S.pun.pessoas?.[k],ativo=banInfo(k);
+    return `<div class="row"><div class="pl"><b>${PESSOAS[k].nome}${abr(k)}</b><small>${b&&b.n?`infrações: ${b.n} · transferban de ${idxLabel(b.de)} a ${idxLabel(b.ate)}${ativo?' · ATIVO agora':''}`:'sem infrações'}</small></div>${b&&b.n?`<button class="sec" data-act="zerarInfracoes" data-k="${k}">Zerar</button>`:''}</div>`;
+  }).join('');
+  return `<div class="sec-t">Salários e transferban</div><div class="card"><button class="ok" data-act="cobrar" data-mes="${mesId()}" style="width:100%">Abrir cobrança de ${mesTxt(mesId())}</button><small>Cada jogador com salário entra na conta do clube dono. O competidor paga na aba Clubes (desconta do orçamento). Passou do prazo sem pagar: você aplica a infração e o transferban dobra a cada uma (1, 2, 4, 8 janelas).</small></div>${blocos}<div class="card">${pessoas}</div>`;
+}
+
 /* ============ Regras de negócio ============ */
 function validarLimites(p,J){
+  for(const cid of [p.deId,p.paraId]){
+    const d=S.clubes[cid]?.dono,b=d&&banInfo(d);
+    if(b)throw new Error(`${PESSOAS[d].nome} está em transferban nesta janela (infração nº ${b.n}, até ${idxLabel(b.ate)}).`);
+  }
   const mx=S.cfg.elencoMax,mn=S.cfg.elencoMin;
   const nB=(ROST[p.paraId]||[]).length+1-(p.trocaId?1:0);
-  if(nB>mx)throw new Error(`O elenco do comprador passaria de ${mx} jogadores.`);
+  if(nB>mx)throw new Error(`Elenco cheio (${mx}): ${cn(p.paraId)} precisa vender alguém antes de contratar.`);
   if(p.deId!=='livres'){
     const nS=(ROST[p.deId]||[]).length-1+(p.trocaId?1:0);
     if(nS<mn)throw new Error(`O clube vendedor ficaria com menos de ${mn} jogadores.`);
@@ -226,14 +277,9 @@ async function executar(p,propRef){
       tx.set(refJ,{clubeId:p.paraId});
       if(refT)tx.set(refT,{clubeId:p.deId});
     }
-    tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+    tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,deDono:S.clubes[p.deId]?.dono||null,paraDono:S.clubes[p.paraId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
     tx.set(propRef,{...p,status:'aceita',transfId:tRef.id,fechadoMs:Date.now()},{merge:true});
   });
-  const resumo=`${p.jogadorNome}: ${cn(p.deId)} → ${cn(p.paraId)}${p.valor?' por '+fmt(p.valor):''}${p.trocaNome?' + '+p.trocaNome:''}`;
-  const tit=p.tipo==='emprestimo'?'Empréstimo fechado':'Transferência fechada';
-  if(S.pessoa!=='neno')avisar('neno',tit,resumo);
-  avisarDono(p.deId,tit,resumo);
-  avisarDono(p.paraId,tit,resumo);
 }
 
 async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
@@ -254,17 +300,16 @@ async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao}){
   }
   if((c.saldo||0)<p.valor)throw new Error('Saldo insuficiente.');
   const seller=S.clubes[de];
+  if(tipo==='compra'&&seller?.exigeTroca&&!troca)throw new Error(`${cn(de)} só vende com um jogador em troca.`);
   if(!seller?.dono){
     const mult=S.cfg.multiplicadorIA;
     const min=Math.round(jog.v*(tipo==='compra'?mult:0.15*mult));
     const tv=troca?troca.v:0;
-    if(tipo==='compra'&&jog.t&&!troca)throw new Error(`${cn(de)} só vende esse jogador com um jogador em troca.`);
     if(p.valor+tv<min)throw new Error(`${cn(de)} recusou. Mínimo: ${fmt(min)}${troca?' (contando a troca)':''}.`);
     await executar(p,ref);return 'Aceito! Transferência concluída.';
   }
   validarLimites(p,J);
   await setDoc(ref,p);
-  avisarDono(de,'Nova proposta',`${cn(paraId)} quer ${jog.n} por ${fmt(p.valor)}${troca?' + '+troca.n:''}`);
   return 'Proposta enviada.';
 }
 
@@ -305,6 +350,8 @@ function chrome(){
   if(!S.pessoa||!$('#banner'))return;
   const J=janelaInfo(),av=avisos();
   $('#banner').innerHTML=`<div class="banner ${J.aberta?'on':'off'}">${J.aberta?`🟢 Janela aberta até ${J.fimTxt}`:`🔒 Janela fechada. Próxima abertura: ${J.prox}`}</div>${S.base?.demo?'<div class="banner demo">Dados de demonstração (jogadores fictícios).</div>':''}`;
+  const bn=banInfo(S.pessoa);
+  if(bn)$('#banner').innerHTML+=`<div class="banner off">⛔ Você está em transferban nesta janela (infração nº ${bn.n}, até a janela de ${idxLabel(bn.ate)}). Não pode contratar nem vender.</div>`;
   const cnt={propostas:av.filter(a=>a.k==='prop').length,clubes:av.filter(a=>a.k==='emp').length,admin:av.filter(a=>a.k==='opf').reduce((s,a)=>s+a.n,0)};
   $('#nav').innerHTML=TABS.filter(t=>t[0]!=='admin'||S.pessoa==='neno').map(([k,l])=>`<button class="${S.tab===k?'on':''}" data-act="tab" data-k="${k}">${l}${cnt[k]?`<span class="badge">${cnt[k]}</span>`:''}</button>`).join('');
 }
@@ -352,7 +399,7 @@ function renderLista(){
     else if(!J.aberta)btn='<button disabled>Janela fechada</button>';
     else if(!meus.length)btn='<button disabled>Sem clube</button>';
     else btn=`<button data-act="prop" data-id="${p.id}">Proposta</button>`;
-    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${esc(cn(c))}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${btn}</div></div>`;
+    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${btn}</div></div>`;
   }).join('')||'<div class="empty">Nenhum jogador encontrado.</div>'}</div>${tot>L.length?`<button class="sec" data-act="mais" style="width:100%">Mostrar mais (${tot-L.length})</button>`:''}`;
 }
 A.mais=()=>{S.f.pag++;renderLista();};
@@ -362,12 +409,12 @@ A.prop=({id})=>{
   if(!meus.length)throw new Error('Você não controla nenhum clube.');
   const dono=S.clubes[c]?.dono,ia=c!=='livres'&&!dono,mult=ia?S.cfg.multiplicadorIA:1;
   const min=Math.round(p.v*mult);
-  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?` · clube sem dono, mínimo ${fmt(min)}`:''}${ia&&p.t?' · exige jogador em troca':''}</small>
-    <label>Seu clube</label><select id="pf-clube">${meus.map(m=>`<option value="${m.id}">${esc(m.nome)} (${fmt(m.saldo||0)})</option>`).join('')}</select>
+  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?` · clube sem dono, mínimo ${fmt(min)}`:''}${S.clubes[c]?.exigeTroca?' · exige jogador em troca':''}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small>
+    <label>Seu clube</label><select id="pf-clube">${meus.map(m=>`<option value="${m.id}">${esc(m.nome)} (${fmt(m.saldo||0)} · elenco ${(ROST[m.id]||[]).length}/${S.cfg.elencoMax})</option>`).join('')}</select>
     <label>Tipo</label><select id="pf-tipo">${c==='livres'?'<option value="compra">Contratação</option>':'<option value="compra">Compra</option><option value="emprestimo">Empréstimo</option>'}</select>
     <label>Valor (€)</label><input id="pf-val" type="number" inputmode="numeric" value="${min}" ${c==='livres'?'readonly':''}>
     <div id="pf-emp" style="display:none" class="grid2"><div><label>Janelas</label><select id="pf-dur"><option>1</option><option>2</option><option>3</option></select></div><div><label>Opção de compra (€)</label><input id="pf-opc" type="number" inputmode="numeric" placeholder="opcional"></div></div>
-    <div id="pf-tr-w"><label>Jogador de troca (opcional)</label><select id="pf-troca"></select></div>
+    <div id="pf-tr-w"><label>Jogador de troca (${S.clubes[c]?.exigeTroca?'obrigatório':'opcional'})</label><select id="pf-troca"></select></div>
     <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="enviar" data-id="${p.id}" style="flex:1">Enviar</button></div>`);
   const fillTroca=()=>{
     const cid=$('#pf-clube').value;
@@ -415,7 +462,6 @@ async function enviarVenda({jid,paraId,valor}){
   }
   validarLimites(p,J);
   await setDoc(ref,p);
-  avisarDono(paraId,'Oferta de venda',`${cn(de)} oferece ${jog.n} por ${fmt(valor)}`);
   return 'Oferta enviada.';
 }
 A.vender=({id})=>{
@@ -474,7 +520,6 @@ A.pAceitar=async({id})=>{
 A.pRecusar=async({id})=>{
   const p=getProp(id);
   await updateDoc(doc(db,'propostas',id),{status:'recusada',fechadoMs:Date.now()});
-  if(p){avisarDono(p.paraId,'Proposta recusada',`${cn(p.deId)} recusou: ${p.jogadorNome}`);avisarDono(p.deId,'Proposta recusada',`${cn(p.paraId)}: ${p.jogadorNome}`);}
 };
 A.pCancelar=async({id})=>{await updateDoc(doc(db,'propostas',id),{status:'cancelada',fechadoMs:Date.now()});};
 A.pPedir=({id})=>{
@@ -486,7 +531,6 @@ A.pPedirOk=async({id})=>{
   const jid=+$('#pp-j').value,j=BJ.get(jid);
   const p=getProp(id);
   await updateDoc(doc(db,'propostas',id),{status:'contraproposta',trocaId:jid,trocaNome:j.n});
-  if(p)avisarDono(p.paraId,'Pedido de troca',`${cn(p.deId)} pediu ${j.n} em troca de ${p.jogadorNome}`);
   fechar();toast('Pedido enviado ao comprador.');
 };
 
@@ -508,9 +552,10 @@ function vClubes(){
   const comp=tr.filter(t=>t.paraId===sel).length,vend=tr.filter(t=>t.deId===sel).length;
   const emps=S.emps.filter(e=>(e.deId===sel||e.paraId===sel)&&e.status==='ativo');
   $('#main').innerHTML=`<select data-f="verClube">${todos.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}${x.dono?' · '+PESSOAS[x.dono].nome:''}</option>`).join('')}</select>
-  <div class="card"><h3>${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div><small>Elenco: ${el.length} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
+  <div class="card"><h3>${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${c.exigeTroca?'<div class="mut">Só vende com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
   ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
-  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>`<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${clubeMeu(sel)&&J.aberta&&!S.ov[p.id]?.origemId?`<button class="sec" data-act="vender" data-id="${p.id}">Vender</button>`:''}</div></div>`).join('')}</div>`;
+  ${blocoSalarios(sel)}
+  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>`<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${clubeMeu(sel)&&J.aberta&&!S.ov[p.id]?.origemId?`<button class="sec" data-act="vender" data-id="${p.id}">Vender</button>`:''}${S.pessoa==='neno'?`<button class="sec" data-act="salario" data-id="${p.id}">Salário</button>`:''}</div></div>`).join('')}</div>`;
 }
 A.devolver=async({id})=>{
   const e=S.emps.find(x=>x.id===id),J=janelaInfo();
@@ -521,7 +566,7 @@ A.devolver=async({id})=>{
     if(!sJ.exists()||sJ.data().clubeId!==e.paraId)throw new Error('O jogador não está mais nesse clube.');
     tx.set(refJ,{clubeId:e.deId});
     tx.update(refE,{status:'encerrado',encerradoMs:Date.now()});
-    tx.set(tRef,{tipo:'devolucao',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.paraId,paraId:e.deId,valor:0,trocaId:null,trocaNome:null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+    tx.set(tRef,{tipo:'devolucao',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.paraId,paraId:e.deId,valor:0,trocaId:null,trocaNome:null,deDono:S.clubes[e.paraId]?.dono||null,paraDono:S.clubes[e.deId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
   });
   toast('Jogador devolvido.');
 };
@@ -539,7 +584,7 @@ A.opcao=async({id})=>{
     tx.update(refS,{saldo:(sS.data().saldo||0)+e.opcao});
     tx.set(refJ,{clubeId:e.paraId});
     tx.update(refE,{status:'comprado',encerradoMs:Date.now()});
-    tx.set(tRef,{tipo:'compra',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.deId,paraId:e.paraId,valor:e.opcao,trocaId:null,trocaNome:null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
+    tx.set(tRef,{tipo:'compra',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.deId,paraId:e.paraId,valor:e.opcao,trocaId:null,trocaNome:null,deDono:S.clubes[e.deId]?.dono||null,paraDono:S.clubes[e.paraId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
   });
   toast('Opção de compra exercida!');
 };
@@ -547,8 +592,13 @@ A.opcao=async({id})=>{
 /* ============ Feed ============ */
 const ICO={compra:'🔁',emprestimo:'🤝',devolucao:'↩️'};
 function vFeed(){
-  const L=S.transf.slice(0,60);
-  $('#main').innerHTML=`<div class="card">${L.map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.valor?' · '+fmt(t.valor):''}${t.trocaNome?' · troca: '+esc(t.trocaNome):''} · ${dt(t.criadoMs)}</small></div>${t.desfeita?'<span class="tag recusada">desfeita</span>':S.pessoa==='neno'?`<span class="tag ${t.aplicada?'aplicada':'enviada'}">${t.aplicada?'no OPF':'pendente'}</span>`:''}</div>`).join('')||'<div class="empty">Nenhuma transferência ainda.</div>'}</div>`;
+  const f=S.f.feedPessoa;
+  let L=S.transf;
+  if(f)L=L.filter(t=>donoDe(t,'de')===f||donoDe(t,'para')===f);
+  L=L.slice(0,80);
+  const lado=(t,l)=>esc(cn(l==='de'?t.deId:t.paraId))+esc(abr(donoDe(t,l)));
+  $('#main').innerHTML=`<select data-f="feedPessoa"><option value="">Todos os competidores</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${f===k?'selected':''}>${PESSOAS[k].nome} (${PESSOAS[k].abr})</option>`).join('')}</select>
+  <div class="card">${L.map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${lado(t,'de')} → ${lado(t,'para')}${t.valor?' · '+fmt(t.valor):''}${t.trocaNome?' · troca: '+esc(t.trocaNome):''} · ${dt(t.criadoMs)}</small></div>${t.desfeita?'<span class="tag recusada">desfeita</span>':S.pessoa==='neno'?`<span class="tag ${t.aplicada?'aplicada':'enviada'}">${t.aplicada?'no OPF':'pendente'}</span>`:''}</div>`).join('')||'<div class="empty">Nenhuma transferência.</div>'}</div>`;
 }
 
 /* ============ Admin ============ */
@@ -567,12 +617,6 @@ function vAdmin(){
     <button class="sec" data-act="renda" style="width:100%;margin-top:10px">Creditar renda fixa (${fmt(c.rendaFixa)}) aos clubes com dono</button>
 
   </div>
-  <div class="sec-t">Avisos por e-mail</div><div class="card">
-    ${Object.keys(PESSOAS).map(k=>`<label>${PESSOAS[k].nome}</label><div style="display:flex;gap:6px"><input id="ct-${k}" type="text" placeholder="e-mail ou código do FormSubmit" value="${esc((S.contatos||{})[k]||'')}"><button class="sec" data-act="testarAviso" data-k="${k}">Testar</button></div>`).join('')}
-    <button style="width:100%;margin-top:10px" data-act="contatosSalvar">Salvar e-mails</button>
-    <button class="sec" style="width:100%;margin-top:8px" data-act="diagRede">Diagnóstico de rede</button>
-    <small>No primeiro teste de cada e-mail, o FormSubmit manda um e-mail de ativação: toque em Activate. Depois use o código que ele fornece no lugar do e-mail.</small>
-  </div>
   <div class="sec-t">Regras</div><div class="card">
     <div class="grid2">
       <div><label>Compras por clube/janela</label><input id="cfg-lc" type="number" value="${c.limiteCompras}"></div>
@@ -590,10 +634,11 @@ function vAdmin(){
     ${pend.slice(0,30).map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.trocaNome?' · troca: '+esc(t.trocaNome):''}</small></div>${t.tipo!=='devolucao'?`<button class="bad" data-act="desfazer" data-id="${t.id}">Desfazer</button>`:''}</div>`).join('')||'<div class="empty">Nada pendente.</div>'}
     ${pend.length?`<div class="acts"><button class="sec" data-act="copiar">Copiar lista</button><button class="ok" data-act="marcar">Marcar todas como aplicadas</button></div>`:''}
   </div>
+  ${adminSalarios()}
   <div class="sec-t">Empréstimos ativos (${emps.length})</div><div class="card">${emps.map(cardEmp).join('')||'<div class="empty">Nenhum.</div>'}</div>
   <div class="sec-t">Clubes e donos</div><div class="card">
     ${faltam?`<button class="ok" data-act="seed" style="width:100%;margin-bottom:8px">Inicializar ${faltam} clube(s) a partir do dados.json</button>`:''}
-    ${clubes.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}</small></div><div class="r"><select data-chg="setDono" data-id="${x.id}" style="width:130px"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select><button class="sec" data-act="saldo" data-id="${x.id}">Editar saldo</button></div></div>`).join('')||'<div class="empty">Sem clubes.</div>'}
+    ${clubes.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}</small></div><div class="r"><select data-chg="setDono" data-id="${x.id}" style="width:130px"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select><label style="display:flex;gap:6px;align-items:center;margin:0;font-size:12.5px"><input type="checkbox" style="width:auto" data-chg="setExige" data-id="${x.id}" ${x.exigeTroca?'checked':''}> exige troca</label><button class="sec" data-act="saldo" data-id="${x.id}">Editar saldo</button></div></div>`).join('')||'<div class="empty">Sem clubes.</div>'}
   </div>
   <div class="sec-t">Campeonatos</div><div class="card">
     ${S.camps.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${x.ativo?'em andamento':'encerrado'}${x.congelado?' · elenco congelado':' · acompanha as janelas'}</small></div><div class="r"><button class="sec" data-act="campAtivo" data-id="${x.id}">${x.ativo?'Encerrar':'Reabrir'}</button><button class="sec" data-act="campCongelar" data-id="${x.id}">${x.congelado?'Descongelar':'Congelar'}</button></div></div>`).join('')||'<div class="empty">Nenhum campeonato.</div>'}
@@ -637,7 +682,7 @@ A.seed=async()=>{
   const falta=S.base.clubes.filter(x=>!S.clubes[x.id]);
   for(let i=0;i<falta.length;i+=400){
     const b=writeBatch(db);
-    falta.slice(i,i+400).forEach(x=>b.set(doc(db,'clubes',x.id),{nome:x.nome,porte:x.porte||1,saldo:x.saldo||0,dono:null}));
+    falta.slice(i,i+400).forEach(x=>b.set(doc(db,'clubes',x.id),{nome:x.nome,porte:x.porte||1,saldo:x.saldo||0,dono:null,exigeTroca:!!x.exigeTroca}));
     await b.commit();
   }
   toast('Clubes inicializados.');
@@ -697,31 +742,57 @@ A.desfazer=async({id})=>{
   });
   toast('Transferência desfeita.');
 };
-A.testarAviso=async({k})=>{
-  const alvo=($('#ct-'+k)?.value||'').trim();
-  if(!alvo)throw new Error('Digite o e-mail (ou o código do FormSubmit) primeiro.');
-  toast('Enviando teste…');
-  let j;
-  try{j=await enviarEmail(alvo,'Teste do site','Versão '+VERSAO+': se você recebeu este e-mail, os avisos estão funcionando.');}
-  catch(e){throw new Error(e.name==='AbortError'?'O FormSubmit não respondeu em 15 segundos.':'Não consegui falar com o FormSubmit ('+(e.message||e)+').');}
-  if(String(j.success)==='true')toast('Enviado. Confira a caixa de entrada (e o spam) de '+PESSOAS[k].nome+'.');
-  else toast('FormSubmit: '+(j.message||'não enviou'));
+A.setExige=async(d,el)=>{await updateDoc(doc(db,'clubes',d.id),{exigeTroca:el.checked});};
+A.salario=async({id})=>{
+  const p=BJ.get(+id);
+  const v=prompt('Salário mensal de '+p.n+' (€, 0 = sem salário):',salarioDe(p.id));
+  if(v===null)return;
+  const n=parseFloat(v);if(!Number.isFinite(n)||n<0)throw new Error('Valor inválido.');
+  await setDoc(doc(db,'config','salarios'),{['j'+p.id]:Math.round(n)},{merge:true});
 };
-A.diagRede=async()=>{
-  toast('Testando conexões…');
-  const hosts=['https://formsubmit.co/','https://ntfy.sh/','https://api.telegram.org/','https://www.gstatic.com/'];
-  const out=[];
-  for(const h of hosts){
-    try{await fetch(h,{mode:'no-cors',cache:'no-store',signal:comTimeout(8000)});out.push('OK      '+h);}
-    catch(e){out.push('FALHOU  '+h+(e.name==='AbortError'?' (sem resposta)':' (bloqueado ou sem conexão)'));}
-  }
-  modal(`<h3>Diagnóstico de rede</h3><div style="white-space:pre-line;margin:10px 0;font-family:monospace;font-size:13px">${esc(out.join('\n'))}</div><div class="acts"><button class="sec" data-act="fechar" style="flex:1">Fechar</button></div>`);
+A.cobrar=async({mes})=>{
+  const atual=S.cobr.meses?.[mes]?.prazoMs;
+  const [ano,mm]=mes.split('-').map(Number);
+  const padrao=atual?new Date(atual):new Date(ano,mm,0);
+  const txt=prompt('Prazo de pagamento (dd/mm/aaaa):',dataBR(padrao.getTime()));
+  if(!txt)return;
+  const m=txt.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if(!m)throw new Error('Use o formato dd/mm/aaaa.');
+  const prazoMs=new Date(+m[3],+m[2]-1,+m[1],23,59,59).getTime();
+  await setDoc(doc(db,'config','cobrancas'),{meses:{[mes]:{prazoMs,abertoMs:S.cobr.meses?.[mes]?.abertoMs||Date.now()}}},{merge:true});
+  toast('Cobrança de '+mesTxt(mes)+' com prazo em '+dataBR(prazoMs)+'.');
 };
-A.contatosSalvar=async()=>{
-  const d={};
-  for(const k of Object.keys(PESSOAS))d[k]=($('#ct-'+k)?.value||'').trim();
-  await setDoc(doc(db,'config','contatos'),d);
-  toast('E-mails salvos.');
+A.pagar=async({mes,id})=>{
+  if(!(clubeMeu(id)||S.pessoa==='neno'))throw new Error('Só o dono do clube ou o admin registra o pagamento.');
+  const total=totalSalarios(id);
+  if(total<=0)throw new Error('Esse clube não tem salários a pagar.');
+  const ref=doc(db,'clubes',id),k=pkey(mes);
+  await runTransaction(db,async tx=>{
+    const sn=await tx.get(ref),d=sn.data();
+    if(d.pagos?.[k])throw new Error('Esse mês já foi pago.');
+    if((d.saldo||0)<total)throw new Error(`Saldo insuficiente para pagar ${fmt(total)} de salários.`);
+    tx.set(ref,{saldo:(d.saldo||0)-total,pagos:{[k]:{valor:total,ms:Date.now(),por:S.pessoa}}},{merge:true});
+  });
+  toast('Salários de '+mesTxt(mes)+' pagos.');
+};
+A.infracao=async({mes,id})=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const c=S.clubes[id],pessoa=c?.dono;
+  if(!pessoa)throw new Error('Esse clube não tem dono.');
+  const key=pkey(mes)+'_'+id;
+  if(S.pun.aplicadas?.[key])throw new Error('Essa infração já foi aplicada.');
+  const cur=S.pun.pessoas?.[pessoa]||null,J=janelaInfo();
+  const n=((cur&&cur.n)||0)+1,dur=Math.pow(2,n-1);
+  const inicio=Math.max(J.idx+1,cur&&cur.n?cur.ate+1:0);
+  const ate=inicio+dur-1;
+  const de=(cur&&cur.n&&cur.ate>=J.idx+1)?cur.de:inicio;
+  if(!confirm(`Infração nº ${n} de ${PESSOAS[pessoa].nome}: transferban de ${dur} janela(s), até ${idxLabel(ate)}. Confirmar?`))return;
+  await setDoc(doc(db,'config','punicoes'),{pessoas:{[pessoa]:{n,de,ate}},aplicadas:{[key]:Date.now()}},{merge:true});
+  toast('Infração aplicada.');
+};
+A.zerarInfracoes=async({k})=>{
+  if(!confirm('Zerar as infrações e liberar o transferban de '+PESSOAS[k].nome+'?'))return;
+  await setDoc(doc(db,'config','punicoes'),{pessoas:{[k]:{n:0,de:0,ate:-1}}},{merge:true});
 };
 A.campNovo=async()=>{
   const n=prompt('Nome do campeonato:');if(!n)return;
@@ -755,7 +826,7 @@ document.addEventListener('change',async e=>{
 document.addEventListener('input',e=>{
   const k=e.target.dataset?.f;if(!k)return;
   S.f[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
-  if(k==='verClube'){renderMain();return;}
+  if(k==='verClube'||k==='feedPessoa'){renderMain();return;}
   S.f.pag=1;renderLista();
 });
 document.addEventListener('keydown',e=>{
@@ -773,7 +844,9 @@ function ouvir(){
   lista('transferencias',s=>{S.transf=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   lista('emprestimos',s=>{S.emps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
   lista('campeonatos',s=>{S.camps=docs(s).sort((a,b)=>b.criadoMs-a.criadoMs);});
-  unsubs.push(onSnapshot(doc(db,'config','contatos'),s=>{S.contatos=s.data()||{};refresh();},err=>console.error('contatos',err)));
+  unsubs.push(onSnapshot(doc(db,'config','salarios'),s=>{S.salarios=s.data()||{};refresh();},err=>console.error('salarios',err)));
+  unsubs.push(onSnapshot(doc(db,'config','cobrancas'),s=>{S.cobr=s.data()||{};refresh();},err=>console.error('cobrancas',err)));
+  unsubs.push(onSnapshot(doc(db,'config','punicoes'),s=>{S.pun=s.data()||{};refresh();},err=>console.error('punicoes',err)));
   unsubs.push(onSnapshot(doc(db,'config','geral'),s=>{S.cfg={...DEF,...(s.data()||{})};refresh();},err=>console.error('config',err)));
 }
 
