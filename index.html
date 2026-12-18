@@ -51,6 +51,7 @@ nav button.on{color:var(--ac)}
 .sheet h3{margin-bottom:6px}
 label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 .bar{height:10px;border-radius:6px;background:var(--card2);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;transition:width .2s}
+.mh{display:block;margin-top:2px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .login{min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;max-width:420px;margin:auto}
 .login button{padding:16px;font-size:18px}
@@ -90,7 +91,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='2.4';
+const VERSAO='2.5';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -104,6 +105,22 @@ const A={};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>{v=Math.round(v||0);const a=Math.abs(v);if(a>=1e6)return '€'+(v/1e6).toFixed(v%1e6===0?0:1).replace('.',',')+' mi';if(a>=1e3)return '€'+Math.round(v/1e3)+' mil';return '€'+v;};
+// valores: aceita 36M, 1,5M, 500K, 36.000.000
+const parseMoney=t=>{
+  t=String(t??'').toLowerCase().replace(/[€\s]/g,'');if(!t)return 0;
+  const m=t.match(/^([\d.,]*)(mil|mi|bi|k|m|b)?$/);if(!m||!m[1])return 0;
+  let n;
+  if(m[2])n=parseFloat(m[1].replace(',','.'));else n=parseFloat(m[1].replace(/[.,]/g,''));
+  if(!Number.isFinite(n))return 0;
+  const mult={k:1e3,mil:1e3,m:1e6,mi:1e6,b:1e9,bi:1e9}[m[2]]||1;
+  return Math.round(n*mult);
+};
+const fm=n=>{
+  n=Math.round(+n||0);const a=Math.abs(n);
+  const f=(x,s)=>x.toFixed(2).replace(/\.?0+$/,'').replace('.',',')+s;
+  if(a>=1e9)return f(n/1e9,'B');if(a>=1e6)return f(n/1e6,'M');if(a>=1e3)return f(n/1e3,'K');return String(n);
+};
+const mv=sel=>parseMoney($(sel).value);
 const dt=ms=>new Date(ms).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
 const cn=id=>id==='livres'?'Livre':id==='aposentados'?'Aposentado':(S.clubes[id]?.nome||BC[id]?.nome||String(id));
 const eff=pid=>S.ov[pid]?.clubeId??BJ.get(+pid)?.c;
@@ -360,13 +377,13 @@ A.negociar=({id})=>{
   if(!p||propStatus(p)!=='enviada'||!clubeMeu(p.paraId))throw new Error('Essa oferta não está mais ativa.');
   const emp=p.tipo==='emprestimo',L=(ROST[p.paraId]||[]).slice().sort((a,b)=>b.o-a.o);
   modal(`<h3>Negociar ${esc(p.jogadorNome)}</h3><small>${esc(cn(p.deId))} pede ${fmt(p.valor)}${p.trocaNome?' + '+esc(p.trocaNome):''}${emp?' · empréstimo de '+p.duracao+' janela(s)':''} · tentativas: ${p.tentativas||0}/3</small>
-    <label>Seu valor (€) — pode ser 0</label><input id="ng-val" type="number" inputmode="numeric" value="${p.valor}">
+    <label>Seu valor (€) — pode ser 0</label><input id="ng-val" data-money inputmode="text" autocomplete="off" value="${fm(p.valor)}">
     ${emp?'':`<label>Jogador de troca</label><select id="ng-tr"><option value="">Sem troca</option>${L.map(x=>`<option value="${x.id}" ${p.trocaId===x.id?'selected':''}>${esc(x.n)} · ${x.p} · ${x.o} · ${fmt(x.v)}</option>`).join('')}</select>`}
     <div id="ng-bar"></div>
     <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="negociarOk" data-id="${p.id}" style="flex:1">Propor</button></div>`);
   const bar=()=>{
     const tr=!emp&&$('#ng-tr').value?BJ.get(+$('#ng-tr').value):null;
-    const {ch}=chanceNeg(p,+$('#ng-val').value||0,tr?tr.v:0);
+    const {ch}=chanceNeg(p,mv('#ng-val'),tr?tr.v:0);
     const cor=ch<30?'#e5534b':ch<70?'#e0a030':'#3fb950';
     $('#ng-bar').innerHTML=`<div class="bar"><i style="width:${ch}%;background:${cor}"></i></div><small>Taxa de aceitação: <b>${ch}%</b></small>`;
   };
@@ -378,7 +395,7 @@ A.negociarOk=async({id})=>{
   if(!p||propStatus(p)!=='enviada'||!clubeMeu(p.paraId))throw new Error('Essa oferta não está mais ativa.');
   const emp=p.tipo==='emprestimo',t=p.tentativas||0;
   if(t>=3)throw new Error('Limite de 3 negociações atingido.');
-  const val=Math.max(0,Math.round(+$('#ng-val').value||0));
+  const val=Math.max(0,mv('#ng-val'));
   const tr=!emp&&$('#ng-tr').value?BJ.get(+$('#ng-tr').value):null;
   const tv=tr?tr.v:0,{R,ch}=chanceNeg(p,val,tv);
   const ref=doc(db,'propostas',id);
@@ -682,10 +699,10 @@ A.prop=({id})=>{
   modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?' · o clube avalia a oferta e pode fazer contraproposta':''}${ia&&exigeTroca(c)?' · exige jogador em troca nesta janela':''}${tagSair(p.id)}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small>
     <label>Seu clube</label><select id="pf-clube">${meus.map(m=>`<option value="${m.id}">${esc(m.nome)} (${fmt(m.saldo||0)} · elenco ${(ROST[m.id]||[]).length}/${S.cfg.elencoMax})</option>`).join('')}</select>
     <label>Tipo</label><select id="pf-tipo">${c==='livres'?'<option value="compra">Contratação</option>':'<option value="compra">Compra</option><option value="emprestimo">Empréstimo</option>'}</select>
-    <label>Valor (€)</label><input id="pf-val" type="number" inputmode="numeric" value="${min}" ${c==='livres'?'readonly':''}>
-    <div id="pf-emp" style="display:none" class="grid2"><div><label>Janelas</label><select id="pf-dur"><option>1</option><option>2</option><option>3</option></select></div><div><label>Opção de compra (€)</label><input id="pf-opc" type="number" inputmode="numeric" placeholder="opcional"></div></div>
+    <label>Valor (€)</label><input id="pf-val" data-money inputmode="text" autocomplete="off" value="${fm(min)}" ${c==='livres'?'readonly':''}>
+    <div id="pf-emp" style="display:none" class="grid2"><div><label>Janelas</label><select id="pf-dur"><option>1</option><option>2</option><option>3</option></select></div><div><label>Opção de compra (€)</label><input id="pf-opc" data-money inputmode="text" autocomplete="off" placeholder="opcional (ex.: 5M)"></div></div>
     <div id="pf-tr-w"><label>Jogador de troca (${ia&&exigeTroca(c)?'obrigatório':'opcional'})</label><select id="pf-troca"></select></div>
-    <div id="pf-sal-w" style="${salarioDe(p.id)>0?'':'display:none'}"><label>Salário mensal oferecido (€) · ele pede ${fmt(salarioDe(p.id))}</label><input id="pf-sal" type="number" inputmode="numeric" value="${salarioDe(p.id)}"></div>
+    <div id="pf-sal-w" style="${salarioDe(p.id)>0?'':'display:none'}"><label>Salário mensal oferecido (€) · ele pede ${fmt(salarioDe(p.id))}</label><input id="pf-sal" data-money inputmode="text" autocomplete="off" value="${fm(salarioDe(p.id))}"></div>
     <div id="pf-chance"></div>
     <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="enviar" data-id="${p.id}" style="flex:1">Enviar</button></div>`);
   const fillTroca=()=>{
@@ -699,11 +716,11 @@ A.prop=({id})=>{
     const emp=$('#pf-tipo').value==='emprestimo';
     $('#pf-emp').style.display=emp?'grid':'none';
     $('#pf-tr-w').style.display=emp?'none':'block';
-    $('#pf-val').value=emp?Math.round(p.v*0.15*mult):min;
+    $('#pf-val').value=fm(emp?Math.round(p.v*0.15*mult):min);
   };
   const bar=()=>{
     const w=$('#pf-chance');if(!w)return;
-    const tipo=$('#pf-tipo').value,cid=$('#pf-clube').value,val=+$('#pf-val').value||0,sal=$('#pf-sal-w').style.display==='none'?null:+$('#pf-sal').value;
+    const tipo=$('#pf-tipo').value,cid=$('#pf-clube').value,val=mv('#pf-val'),sal=$('#pf-sal-w').style.display==='none'?null:mv('#pf-sal');
     let ch=null,nota='';
     if(c==='livres'){const ped=salarioDe(p.id);ch=ped>0?Math.round(Math.pow(Math.min(1,(sal||0)/ped),1.5)*100):100;}
     else if(ia){
@@ -722,10 +739,10 @@ A.enviar=async({id})=>{
   const tipo=$('#pf-tipo').value;
   const salOn=$('#pf-sal-w')&&$('#pf-sal-w').style.display!=='none'&&tipo==='compra';
   const a={
-    jid:+id,paraId:$('#pf-clube').value,tipo,valor:+$('#pf-val').value,
+    jid:+id,paraId:$('#pf-clube').value,tipo,valor:mv('#pf-val'),
     trocaId:tipo==='compra'&&$('#pf-troca').value?+$('#pf-troca').value:null,
-    salario:salOn?(+$('#pf-sal').value||0):null,
-    duracao:+$('#pf-dur').value,opcao:+$('#pf-opc').value||null
+    salario:salOn?mv('#pf-sal'):null,
+    duracao:+$('#pf-dur').value,opcao:mv('#pf-opc')||null
   };
   try{const r=await enviarProposta(a);fechar();toast(r);}
   catch(e){
@@ -785,12 +802,12 @@ A.vender=({id})=>{
   const maxIA=Math.round(p.v*S.cfg.fatorVendaIA);
   modal(`<h3>Vender ${esc(p.n)}</h3><small>${p.p} · overall ${p.o} · valor ${fmt(p.v)} · ${esc(cn(c))}</small>
     <label>Para qual clube</label><select id="vd-clube">${dest.map(x=>`<option value="${x.id}">${esc(x.nome)}${x.dono?' · '+PESSOAS[x.dono].nome:' · sem dono'} (${fmt(x.saldo||0)})</option>`).join('')}</select>
-    <label>Valor (€)</label><input id="vd-val" type="number" inputmode="numeric" value="${p.v}">
+    <label>Valor (€)</label><input id="vd-val" data-money inputmode="text" autocomplete="off" value="${fm(p.v)}">
     <small>Clube sem dono compra na hora, até ${fmt(maxIA)}. Clube com dono recebe a oferta e decide.</small>
     <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="venderOk" data-id="${p.id}" style="flex:1">Vender</button></div>`);
 };
 A.venderOk=async({id})=>{
-  const r=await enviarVenda({jid:+id,paraId:$('#vd-clube').value,valor:+$('#vd-val').value});
+  const r=await enviarVenda({jid:+id,paraId:$('#vd-clube').value,valor:mv('#vd-val')});
   fechar();toast(r);
 };
 
@@ -937,7 +954,7 @@ function vAdmin(){
       <div><label>Elenco mínimo</label><input id="cfg-min" type="number" value="${c.elencoMin}"></div>
       <div><label>Elenco máximo</label><input id="cfg-max" type="number" value="${c.elencoMax}"></div>
       <div><label>Multiplicador clube sem dono</label><input id="cfg-mult" type="number" step="0.05" value="${c.multiplicadorIA}"></div>
-      <div><label>Renda fixa por janela (€)</label><input id="cfg-renda" type="number" value="${c.rendaFixa}"></div>
+      <div><label>Renda fixa por janela (€)</label><input id="cfg-renda" data-money inputmode="text" autocomplete="off" value="${fm(c.rendaFixa)}"></div>
       <div><label>Validade da proposta (dias)</label><input id="cfg-val" type="number" value="${c.validadeDias}"></div>
       <div><label>Clube sem dono paga até (fator do valor)</label><input id="cfg-fv" type="number" step="0.05" value="${c.fatorVendaIA}"></div>
     </div>
@@ -962,13 +979,13 @@ function vAdmin(){
     <label>Clube / competidor</label><select id="pr-clube">${clubes.slice().sort((a,b)=>(b.dono?1:0)-(a.dono?1:0)||a.nome.localeCompare(b.nome)).map(x=>`<option value="${x.id}">${esc(x.nome)}${x.dono?' · '+esc(PESSOAS[x.dono].nome):''}</option>`).join('')}</select>
     <label>Campeonato</label><select id="pr-camp" data-chg="verbaCamp"><option value="">(nenhum)</option>${S.camps.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
     <label>Fase alcançada</label><select id="pr-fase" data-chg="verbaFase"><option value="">(livre)</option></select>
-    <div class="grid2"><div><label>Valor (€)</label><input id="pr-val" type="number" inputmode="numeric"></div><div><label>Descrição</label><input id="pr-desc" placeholder="ex.: chegou às quartas"></div></div>
+    <div class="grid2"><div><label>Valor (€)</label><input id="pr-val" data-money inputmode="text" autocomplete="off" placeholder="ex.: 500K ou 2M"></div><div><label>Descrição</label><input id="pr-desc" placeholder="ex.: chegou às quartas"></div></div>
     <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Adicionar verba</button>
     <small>Cadastre a premiação de cada fase em Campeonatos → Fases (ex.: Oitavas=500000). Aí é só escolher a fase e o valor já vem preenchido.</small>
     ${(S.premios||[]).slice(0,8).map(x=>`<div class="row"><div class="pl"><b>${esc(cn(x.clubeId))} · ${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div><button class="sec" data-act="premioDesfazer" data-id="${x.id}">Desfazer</button></div>`).join('')}
   </div>`;
 }
-const num=(id,d)=>{const v=parseFloat($(id).value);return Number.isFinite(v)?v:d;};
+const num=(id,d)=>{const e=$(id);const v=e.dataset.money!==undefined?parseMoney(e.value):parseFloat(e.value);return Number.isFinite(v)?v:d;};
 A.janela=async({m})=>{
   const J=janelaInfo(),d={forcar:m==='auto'?null:m};
   if(m==='aberta')d.janelaExtraId='extra-'+new Date().toISOString().slice(0,10);
@@ -1005,9 +1022,9 @@ A.seed=async()=>{
   toast('Clubes inicializados.');
 };
 A.saldo=async({id})=>{
-  const v=prompt('Novo saldo (€):',S.clubes[id].saldo||0);
+  const v=prompt('Novo saldo (ex.: 36M, 500K, 1,5M):',fm(S.clubes[id].saldo||0));
   if(v===null)return;
-  const n=parseFloat(v);if(!Number.isFinite(n))throw new Error('Valor inválido.');
+  const n=parseMoney(v);if(!/\d/.test(v))throw new Error('Valor inválido.');
   await updateDoc(doc(db,'clubes',id),{saldo:Math.round(n)});
 };
 A.setDono=async(d,el)=>{await updateDoc(doc(db,'clubes',d.id),{dono:el.value||null});};
@@ -1074,9 +1091,9 @@ A.desfazer=async({id})=>{
 };
 A.salario=async({id})=>{
   const p=BJ.get(+id);
-  const v=prompt('Salário mensal de '+p.n+' (€, 0 = sem salário):',salarioDe(p.id));
+  const v=prompt('Salário mensal de '+p.n+' (ex.: 50K; 0 = sem salário):',fm(salarioDe(p.id)));
   if(v===null)return;
-  const n=parseFloat(v);if(!Number.isFinite(n)||n<0)throw new Error('Valor inválido.');
+  const n=parseMoney(v);if(!/\d/.test(v))throw new Error('Valor inválido.');
   await setDoc(doc(db,'config','salarios'),{['j'+p.id]:Math.round(n)},{merge:true});
 };
 A.cobrar=async({mes})=>{
@@ -1135,19 +1152,18 @@ A.verbaCamp=(d,el)=>{
 };
 A.verbaFase=(d,el)=>{
   const c=S.camps.find(x=>x.id===$('#pr-camp').value),v=c?.fases?.[el.value];
-  if(v!=null){$('#pr-val').value=v;if(!$('#pr-desc').value)$('#pr-desc').value=el.value;}
+  if(v!=null){$('#pr-val').value=fm(v);if(!$('#pr-desc').value)$('#pr-desc').value=el.value;}
 };
 A.campFases=async({id})=>{
   const c=S.camps.find(x=>x.id===id);
-  const atual=Object.entries(c.fases||{}).map(([k,v])=>k+'='+v).join('; ');
-  const t=prompt('Premiação por fase, no formato Fase=valor separado por ; (valor em euros, só números).\nEx.: Oitavas=500000; Quartas=800000; Semi=1200000; Campeão=3000000',atual);
+  const atual=Object.entries(c.fases||{}).map(([k,v])=>k+'='+fm(v)).join('; ');
+  const t=prompt('Premiação por fase, no formato Fase=valor separado por ; (ex.: 500K, 1,2M).\nEx.: Oitavas=500K; Quartas=800K; Semi=1,2M; Campeão=3M',atual);
   if(t===null)return;
   const fases={};
   for(const parte of t.split(/[;\n]/)){
-    const m=parte.trim().match(/^(.+?)\s*=\s*([\d.,]+)$/);
-    if(!m)continue;
-    const v=parseFloat(m[2].replace(/\./g,'').replace(',','.'));
-    if(Number.isFinite(v)&&v>=0)fases[m[1].trim()]=Math.round(v);
+    const m=parte.trim().match(/^(.+?)\s*=\s*(.+)$/);
+    if(!m||!/\d/.test(m[2]))continue;
+    fases[m[1].trim()]=parseMoney(m[2]);
   }
   await updateDoc(doc(db,'campeonatos',id),{fases});
   toast(Object.keys(fases).length+' fase(s) salva(s).');
@@ -1189,6 +1205,24 @@ document.addEventListener('input',e=>{
   S.f[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
   if(k==='verClube'||k==='feedPessoa'||k==='resumoJ'){renderMain();return;}
   S.f.pag=1;renderLista();
+});
+function dicaValor(el){
+  let h=el.nextElementSibling;
+  if(!h||!h.classList.contains('mh')){h=document.createElement('small');h.className='mh';el.after(h);}
+  const n=parseMoney(el.value);
+  h.textContent=el.value.trim()?'= €'+n.toLocaleString('pt-BR')+' ('+fmt(n)+')':'';
+}
+document.addEventListener('focusin',e=>{if(e.target.dataset?.money!==undefined)dicaValor(e.target);});
+document.addEventListener('input',e=>{
+  const el=e.target;if(el.dataset?.money===undefined)return;
+  const limpo=el.value.replace(/[^\d.,kmbilKMBIL€\s]/g,'');
+  if(limpo!==el.value)el.value=limpo;
+  dicaValor(el);
+});
+document.addEventListener('focusout',e=>{
+  const el=e.target;if(el.dataset?.money===undefined||el.readOnly)return;
+  if(el.value.trim())el.value=fm(parseMoney(el.value));
+  dicaValor(el);
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='lg-pw')$('#lg-ok')?.click();
