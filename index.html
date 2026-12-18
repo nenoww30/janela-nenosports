@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f1115">
 <title>Janela de Transferências</title>
+<link rel="icon" href="logo.png">
 <style>
 :root{--bg:#0f1115;--card:#171a21;--card2:#1f232c;--tx:#e9ecf3;--mut:#8d95a8;--ac:#3ddc84;--ac2:#4aa3ff;--warn:#ffb020;--bad:#ff5d5d;--bd:#2a2f3b}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -52,6 +53,9 @@ nav button.on{color:var(--ac)}
 label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 .bar{height:10px;border-radius:6px;background:var(--card2);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;transition:width .2s}
 .mh{display:block;margin-top:2px}
+.esc{width:18px;height:18px;object-fit:contain;vertical-align:middle;margin-right:4px}
+.logo{height:30px;width:auto;vertical-align:middle;margin-right:8px}
+.logo-g{display:block;margin:0 auto 8px;max-height:110px;max-width:60%}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .login{min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;max-width:420px;margin:auto}
 .login button{padding:16px;font-size:18px}
@@ -91,7 +95,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='2.6';
+const VERSAO='2.7';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:22,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -121,6 +125,7 @@ const fm=n=>{
   if(a>=1e9)return f(n/1e9,'B');if(a>=1e6)return f(n/1e6,'M');if(a>=1e3)return f(n/1e3,'K');return String(n);
 };
 const mv=sel=>parseMoney($(sel).value);
+const escudo=id=>(!id||id==='livres'||id==='aposentados')?'':`<img class="esc" src="escudos/${encodeURIComponent(id)}.png" alt="" onerror="this.remove()">`;
 const dt=ms=>new Date(ms).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
 const cn=id=>id==='livres'?'Livre':id==='aposentados'?'Aposentado':(S.clubes[id]?.nome||BC[id]?.nome||String(id));
 const eff=pid=>S.ov[pid]?.clubeId??BJ.get(+pid)?.c;
@@ -599,7 +604,7 @@ async function enviarProposta({jid,paraId,tipo,valor,trocaId,duracao,opcao,salar
 
 /* ============ Login ============ */
 function renderLogin(){
-  $('#app').innerHTML=`<div class="login"><h1 style="text-align:center">Janela de Transferências</h1><p class="mut" style="text-align:center;margin:0 0 6px">Quem é você?</p>${Object.keys(PESSOAS).map(k=>`<button data-act="entrar" data-k="${k}">${PESSOAS[k].nome}</button>`).join('')}<small style="text-align:center">versão ${VERSAO}</small></div>`;
+  $('#app').innerHTML=`<div class="login"><img class="logo-g" src="logo.png" alt="" onerror="this.remove()"><h1 style="text-align:center">Janela de Transferências</h1><p class="mut" style="text-align:center;margin:0 0 6px">Quem é você?</p>${Object.keys(PESSOAS).map(k=>`<button data-act="entrar" data-k="${k}">${PESSOAS[k].nome}</button>`).join('')}<small style="text-align:center">versão ${VERSAO}</small></div>`;
 }
 A.entrar=({k})=>{
   modal(`<h3>Senha de ${PESSOAS[k].nome}</h3><input id="lg-pw" type="password" autocomplete="current-password" placeholder="Senha"><div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" id="lg-ok" data-act="login" data-k="${k}" style="flex:1">Entrar</button></div>`);
@@ -627,7 +632,7 @@ A.trocarSenhaOk=async()=>{
 
 /* ============ Estrutura ============ */
 function shell(){
-  $('#app').innerHTML=`<header><h1>Janela de Transferências <small>v${VERSAO}</small></h1><button class="chip" data-act="menu">${esc(PESSOAS[S.pessoa].nome)} ▾</button></header><div id="banner"></div><main id="main"></main><nav id="nav"></nav>`;
+  $('#app').innerHTML=`<header><h1><img class="logo" src="logo.png" alt="" onerror="this.remove()">Janela de Transferências <small>v${VERSAO}</small></h1><button class="chip" data-act="menu">${esc(PESSOAS[S.pessoa].nome)} ▾</button></header><div id="banner"></div><main id="main"></main><nav id="nav"></nav>`;
   chrome();renderMain();
 }
 function chrome(){
@@ -686,7 +691,7 @@ function renderLista(){
     else if(!J.aberta)btn='<button disabled>Janela fechada</button>';
     else if(!meus.length)btn='<button disabled>Sem clube</button>';
     else btn=`<button data-act="prop" data-id="${p.id}">Proposta</button>`;
-    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${meus.length?`<button class="sec" data-act="desejar" data-id="${p.id}" title="Lista de desejos">${des.has(p.id)?'★':'☆'}</button>`:''}${btn}</div></div>`;
+    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${escudo(c)}${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${meus.length?`<button class="sec" data-act="desejar" data-id="${p.id}" title="Lista de desejos">${des.has(p.id)?'★':'☆'}</button>`:''}${btn}</div></div>`;
   }).join('')||'<div class="empty">Nenhum jogador encontrado.</div>'}</div>${tot>L.length?`<button class="sec" data-act="mais" style="width:100%">Mostrar mais (${tot-L.length})</button>`:''}`;
 }
 A.mais=()=>{S.f.pag++;renderLista();};
@@ -812,7 +817,7 @@ A.venderOk=async({id})=>{
 };
 
 /* ============ Propostas ============ */
-function cardProp(p){
+function cardProp(p,x){
   const st=propStatus(p),eDono=clubeMeu(p.deId),eComp=clubeMeu(p.paraId);
   let ac='';
   const venda=p.origem==='venda';
@@ -823,19 +828,34 @@ function cardProp(p){
   else if(st==='contraproposta'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar troca</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
   else if(st==='contraproposta'&&eDono)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
   const emp=p.tipo==='emprestimo';
-  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span></div>`;
+  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span>${x===true?`<button class="sec" data-act="ocultarProp" data-id="${p.id}" title="Remover do meu histórico" style="padding:2px 9px">✕</button>`:''}</div>`;
 }
 function vPropostas(){
   const av=avisos();
   const mine=p=>clubeMeu(p.deId)||clubeMeu(p.paraId);
   const abertas=S.props.filter(p=>mine(p)&&['enviada','contraproposta'].includes(propStatus(p)));
-  const hist=S.props.filter(p=>mine(p)&&!['enviada','contraproposta'].includes(propStatus(p))).slice(0,20);
+  const histTodas=S.props.filter(p=>mine(p)&&!['enviada','contraproposta'].includes(propStatus(p))&&!(p.ocultos||[]).includes(S.pessoa)),hist=histTodas.slice(0,20);
   const outras=S.pessoa==='neno'?S.props.filter(p=>!mine(p)).slice(0,20):[];
   $('#main').innerHTML=`${av.length?`<div class="card">${av.map(a=>`<div>• ${esc(a.t)}</div>`).join('')}</div>`:''}
   <div class="sec-t">Em andamento</div><div class="card">${abertas.map(cardProp).join('')||'<div class="empty">Nada em andamento.</div>'}</div>
-  <div class="sec-t">Histórico</div><div class="card">${hist.map(cardProp).join('')||'<div class="empty">Sem histórico.</div>'}</div>
+  <div class="sec-t">Histórico ${histTodas.length?`<button class="sec" data-act="limparHist" style="float:right;padding:2px 10px">Limpar tudo</button>`:''}</div><div class="card">${hist.map(p=>cardProp(p,true)).join('')||'<div class="empty">Sem histórico.</div>'}</div>
   ${S.pessoa==='neno'?`<div class="sec-t">Outras propostas (admin)</div><div class="card">${outras.map(cardProp).join('')||'<div class="empty">Nenhuma.</div>'}</div>`:''}`;
 }
+A.ocultarProp=async({id})=>{
+  const p=getProp(id);if(!p)return;
+  await updateDoc(doc(db,'propostas',id),{ocultos:[...(p.ocultos||[]),S.pessoa]});
+};
+A.limparHist=async()=>{
+  const L=S.props.filter(p=>(clubeMeu(p.deId)||clubeMeu(p.paraId))&&!['enviada','contraproposta'].includes(propStatus(p))&&!(p.ocultos||[]).includes(S.pessoa));
+  if(!L.length)return;
+  if(!confirm(`Remover ${L.length} proposta(s) do seu histórico? Os outros competidores continuam vendo as deles.`))return;
+  for(let i=0;i<L.length;i+=400){
+    const b=writeBatch(db);
+    L.slice(i,i+400).forEach(p=>b.update(doc(db,'propostas',p.id),{ocultos:[...(p.ocultos||[]),S.pessoa]}));
+    await b.commit();
+  }
+  toast('Histórico limpo.');
+};
 const getProp=id=>S.props.find(p=>p.id===id);
 A.pAceitar=async({id})=>{
   const p=getProp(id),st=propStatus(p);
@@ -881,7 +901,7 @@ function vClubes(){
   const comp=tr.filter(t=>t.paraId===sel).length,vend=tr.filter(t=>t.deId===sel).length;
   const emps=S.emps.filter(e=>(e.deId===sel||e.paraId===sel)&&e.status==='ativo');
   $('#main').innerHTML=`<select data-f="verClube">${todos.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}${x.dono?' · '+PESSOAS[x.dono].nome:''}</option>`).join('')}</select>
-  <div class="card"><h3>${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${!c.dono&&exigeTroca(c.id)?'<div class="mut">Nesta janela só negocia com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
+  <div class="card"><h3>${escudo(c.id)}${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${!c.dono&&exigeTroca(c.id)?'<div class="mut">Nesta janela só negocia com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
   ${(S.premios||[]).some(x=>x.clubeId===sel)?`<div class="sec-t">Verbas recebidas</div><div class="card">${S.premios.filter(x=>x.clubeId===sel).slice(0,6).map(x=>`<div class="row"><div class="pl"><b>${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div></div>`).join('')}</div>`:''}
   ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
   ${blocoSalarios(sel)}
@@ -926,7 +946,7 @@ function vFeed(){
   let L=S.transf;
   if(f)L=L.filter(t=>donoDe(t,'de')===f||donoDe(t,'para')===f);
   L=L.slice(0,80);
-  const lado=(t,l)=>esc(cn(l==='de'?t.deId:t.paraId))+esc(abr(donoDe(t,l)));
+  const lado=(t,l)=>escudo(l==='de'?t.deId:t.paraId)+esc(cn(l==='de'?t.deId:t.paraId))+esc(abr(donoDe(t,l)));
   $('#main').innerHTML=`${resumoHTML()}<select data-f="feedPessoa"><option value="">Todos os competidores</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${f===k?'selected':''}>${PESSOAS[k].nome} (${PESSOAS[k].abr})</option>`).join('')}</select>
   <div class="card">${L.map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${lado(t,'de')} → ${lado(t,'para')}${t.valor?' · '+fmt(t.valor):''}${t.trocaNome?' · troca: '+esc(t.trocaNome):''} · ${dt(t.criadoMs)}</small></div>${t.desfeita?'<span class="tag recusada">desfeita</span>':S.pessoa==='neno'?`<span class="tag ${t.aplicada?'aplicada':'enviada'}">${t.aplicada?'no OPF':'pendente'}</span>`:''}</div>`).join('')||'<div class="empty">Nenhuma transferência.</div>'}</div>`;
 }
