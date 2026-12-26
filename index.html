@@ -130,7 +130,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.5';
+const VERSAO='3.7';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -317,16 +317,31 @@ function estadoJogador(pid,novoSal){
   const pRet=j.i>=34?Math.min(0.9,(0.20+Math.max(0,j.i-34)*0.06)*fRet):0;
   return {j,atual,sal,ref,ratio,pSair,pRet};
 }
-function aceiteSalario(pid,novo){
-  const e=estadoJogador(pid,novo);if(!e)return {ch:100,ok:true};
-  if(e.sal>=e.atual||e.atual<=0)return {ch:100,ok:true};
-  const alvoRatio=Math.min(1,e.sal/e.ref);
-  const corte=1-e.sal/e.atual;
+// salário do jogador no início da janela (registrado no primeiro corte/ajuste da janela)
+function salInicioJanela(pid,atual){
+  const b=S.ov[pid]?.salIni;
+  return b&&b.j===janelaInfo().id&&+b.v>0?+b.v:atual;
+}
+const corteTentado=pid=>S.ov[pid]?.salTent===janelaInfo().id;
+function chanceCorte(j,base,novo){
+  const ref=salRef(j);
+  const alvoRatio=Math.min(1,novo/ref);
+  const corte=1-novo/base;
   let ch=100*(0.25+0.75*alvoRatio)*(1-0.25*corte);
-  if(e.j.i>=34)ch*=0.8;else if(e.j.i<=23)ch*=1.05;
-  ch=Math.max(5,Math.min(100,Math.round(ch)));
-  const roll=h01('sl'+pid+'|'+janelaInfo().idx+'|'+e.atual+'|'+e.sal)*100;
-  return {ch,ok:roll<ch};
+  if(j.i>=34)ch*=0.8;else if(j.i<=23)ch*=1.05;
+  return Math.max(5,Math.min(100,Math.round(ch)));
+}
+// sorteio só por jogador + janela; o corte é medido contra o salário do início da janela e só vale 1 tentativa por janela
+function aceiteSalario(pid,novo,o){
+  const j=BJ.get(+pid);if(!j)return {ch:100,ok:true};
+  const atual=o?.atual??salarioDe(pid),sal=Math.max(0,Math.round(novo??atual));
+  if(atual<=0||sal>=atual)return {ch:100,ok:true};
+  const base=o?.base??salInicioJanela(pid,atual);
+  if(sal>=base)return {ch:100,ok:true};
+  if(o?.tentado??corteTentado(pid))return {ch:0,ok:false,msg:'já houve uma tentativa de corte nesta janela'};
+  const ch=chanceCorte(j,base,sal);
+  const roll=h01('sl'+pid+'|'+janelaInfo().idx)*100;
+  return {ch,roll,ok:roll<ch};
 }
 const dataBR=ms=>new Date(ms).toLocaleDateString('pt-BR');
 function statusSal(c,m){
@@ -521,20 +536,30 @@ async function gerarOfertasBots(forcar){
   if(!forcar){if(_gerou[chave])return 0;_gerou[chave]=1;}
   const bots=Object.values(S.clubes).filter(c=>!c.dono);
   const humanos=Object.values(S.clubes).filter(c=>c.dono&&!banInfo(c.dono)&&(ROST[c.id]||[]).length<S.cfg.elencoMax);
+  const usados=new Set(S.props.map(x=>x.id)),novas=[];
+  const pendentePara=jid=>S.props.some(x=>x.jogadorId===jid&&propStatus(x)==='enviada')||novas.some(x=>x.jogadorId===jid);
   let n=0;
   for(const hc of humanos){
-    const pend=S.props.filter(x=>x.bot&&x.paraId===hc.id&&propStatus(x)==='enviada').length;
+    const pend=S.props.filter(x=>x.bot&&x.paraId===hc.id&&propStatus(x)==='enviada').length+novas.filter(x=>x.paraId===hc.id).length;
     const vagas=Math.max(0,BOT_PEND_MAX-pend);
+    if(!vagas)continue;
     const h=h01('q'+hc.id+'|'+chave);
     const qtd=forcar?vagas:Math.min(vagas,h<0.72?0:h<0.97?1:2);
-    for(let slot=0;slot<qtd;slot++){
+    if(!qtd)continue;
+    const idDe=slot=>('bot_'+chave+'_'+hc.id+'_s'+slot).replace(/[^A-Za-z0-9_-]/g,'_');
+    let slot=0,feitas=0;
+    for(let tent=0;feitas<qtd&&tent<qtd+20;tent++){
+      // próximo slot livre: pula ids já usados (ex.: pela onda automática) ou já criados nesta chamada
+      while(usados.has(idDe(slot)))slot++;
       const sChave=chave+'|s'+slot;
-      const id=('bot_'+chave+'_'+hc.id+'_s'+slot).replace(/[^A-Za-z0-9_-]/g,'_');
+      const id=idDe(slot);
+      slot++;
+      usados.add(id);
       const ref=doc(db,'propostas',id);
       const ordem=bots.slice().sort((a,b)=>h01('o'+a.id+hc.id+sChave)-h01('o'+b.id+hc.id+sChave));
       for(const b of ordem){
         const jog=escolherOferta(b,hc,sChave);if(!jog)continue;
-        if(S.props.some(x=>x.jogadorId===jog.id&&propStatus(x)==='enviada'))continue;
+        if(pendentePara(jog.id))continue;
         const q=querSair(jog.id),Lb=ROST[b.id]||[];
         const marginal=q||Lb.filter(x=>x.o>jog.o).length>=Lb.length*0.75;
         const emp=h01('te'+jog.id+sChave)<0.3;
@@ -549,7 +574,7 @@ async function gerarOfertasBots(forcar){
         const ped=emp?0:salarioDe(jog.id);
         const prop={jogadorId:jog.id,jogadorNome:jog.n,deId:b.id,paraId:hc.id,tipo:emp?'emprestimo':'compra',valor,trocaId:tr?tr.id:null,trocaNome:tr?tr.n:null,duracao:emp?(h01('du'+jog.id+sChave)<0.5?1:2):null,opcao:emp&&h01('op'+jog.id+sChave)<0.5?Math.round(jog.v*(0.9+0.2*k)/10000)*10000:null,salario:ped>0?ped:null,reserva,tentativas:0,status:'enviada',criadoMs:Date.now(),criadoPor:'bot',janelaId:J.id,origem:'venda',bot:true,onda:chave};
         const r=await runTransaction(db,async tx=>{const sn=await tx.get(ref);if(sn.exists())return 'existe';tx.set(ref,prop);return 'ok';});
-        if(r==='ok')n++;
+        if(r==='ok'){n++;feitas++;novas.push(prop);}
         break;
       }
     }
@@ -903,7 +928,8 @@ function chanceVendaIA(jog,c,valor){
 function vendaIA(jog,c,valor){
   const a=chanceVendaIA(jog,c,valor);
   if(c.dono)return {...a,ok:true};
-  const roll=h01('vnd'+jog.id+'|'+janelaInfo().idx+'|'+c.id+'|'+Math.round(valor)+'|'+a.sal)*100;
+  // sorteio definido só por jogador + clube + janela; a chance é que varia com o valor
+  const roll=h01('vnd'+jog.id+'|'+janelaInfo().idx+'|'+c.id)*100;
   return {...a,roll,ok:a.ch>0&&roll<a.ch};
 }
 async function enviarVenda({jid,paraId,valor}){
@@ -1330,13 +1356,16 @@ A.marcar=async()=>{
 async function desfazerTransf(t){
   if(t.aplicada||t.desfeita)throw new Error('Essa transferência já foi aplicada no OPF ou desfeita.');
   if(t.tipo==='devolucao')throw new Error('Devolução não pode ser desfeita.');
-  if(t.tipo!=='aposentadoria'&&t.tipo!=='liberacao')throw new Error('Só aposentadoria e liberação podem ser desfeitas.');
   const refJ=doc(db,'jogadores',String(t.jogadorId));
   const refTr=doc(db,'transferencias',t.id);
   if(t.tipo==='aposentadoria'||t.tipo==='liberacao'){
     await runTransaction(db,async tx=>{
       const sTr=await tx.get(refTr),sJ=await tx.get(refJ);
       if(sTr.data().desfeita||sTr.data().aplicada)throw new Error('Essa transferência já foi aplicada ou desfeita.');
+      const atual=(sJ.exists()&&sJ.data().clubeId)||BJ.get(+t.jogadorId).c;
+      if(atual!==t.paraId)throw new Error(t.tipo==='liberacao'
+        ?'O jogador não está mais livre: já passou para outro clube. Desfaça antes a transferência mais recente dele.'
+        :'O jogador não está mais aposentado. Desfaça antes a transferência mais recente dele.');
       tx.set(refJ,{clubeId:t.deId,...(sJ.exists()&&sJ.data().salario!=null?{salario:sJ.data().salario}:{})});
       tx.update(refTr,{desfeita:true,desfeitaMs:Date.now()});
     });
@@ -1477,7 +1506,7 @@ A.salario=({id})=>{
     const agora=estadoJogador(pid);
     const ace=aceiteSalario(pid,nv);
     const partes=[];
-    if(nv<atual)partes.push(`<div><b>Aceitação do jogador:</b> ${ace.ch}%${ace.ok?'':' <span style="color:var(--bad)">— recusa</span>'}</div>`);
+    if(nv<atual)partes.push(`<div><b>Aceitação do jogador:</b> ${ace.ch}%${ace.msg?` <span style="color:var(--bad)">— ${esc(ace.msg)}</span>`:''}</div><small>Cortes abaixo do salário do início da janela passam pela aceitação, com 1 tentativa de corte por janela.</small>`);
     else if(nv>atual)partes.push('<div><b>Aceitação do jogador:</b> 100%</div>');
     partes.push(`<div class="mut">Risco de pedir para sair nesta janela: <b>${Math.round(es.pSair*100)}%</b> (hoje ${Math.round(agora.pSair*100)}%)${p.i>=34?` · risco de se aposentar: <b>${Math.round(es.pRet*100)}%</b> (hoje ${Math.round(agora.pRet*100)}%)`:''}</div>`);
     const sit=es.ratio>=1.5?'alta':es.ratio>=1?'boa':es.ratio>=0.75?'média':es.ratio>=0.5?'baixa':'muito baixa';
@@ -1493,13 +1522,32 @@ A.salarioOk=async({id})=>{
   const raw=($('#sal-novo')?.value||'').trim();
   if(!/\d/.test(raw))throw new Error('Informe o salário (ex.: 50K; 0 = sem salário).');
   const nv=Math.max(0,Math.round(parseMoney(raw)));
-  const atual=salarioDe(pid);
-  if(nv===atual){fechar();toast('O salário já é esse.');return;}
-  if(nv<atual){
-    const ace=aceiteSalario(pid,nv);
-    if(!ace.ok)throw new Error(`${p.n} recusou ${fmt(nv)}/mês (aceitação ${ace.ch}%). O salário atual foi mantido.`);
-  }
-  await setDoc(doc(db,'jogadores',String(pid)),{salario:nv},{merge:true});
+  const J=janelaInfo(),refJ=doc(db,'jogadores',String(pid));
+  let res;
+  try{
+    res=await runTransaction(db,async tx=>{
+      const sn=await tx.get(refJ),sd=sn.exists()?sn.data():{};
+      const atual=sd.salario!=null?+sd.salario||0:salarioDe(pid);
+      if(nv===atual)return {igual:true};
+      const temIni=sd.salIni&&sd.salIni.j===J.id&&+sd.salIni.v>0;
+      const salIni=temIni?sd.salIni:(atual>0?{j:J.id,v:atual}:null);
+      const base=temIni?+sd.salIni.v:atual;
+      if(nv<atual&&atual>0&&nv<base){
+        const tentado=sd.salTent===J.id;
+        const ace=aceiteSalario(pid,nv,{atual,base,tentado});
+        if(!ace.ok){
+          if(!tentado)tx.set(refJ,{...(salIni?{salIni}:{}),salTent:J.id},{merge:true});
+          return {recusou:true,ch:ace.ch,msg:ace.msg};
+        }
+        tx.set(refJ,{salario:nv,...(salIni?{salIni}:{}),salTent:J.id},{merge:true});
+        return {ok:true,ch:ace.ch};
+      }
+      tx.set(refJ,{salario:nv,...(salIni?{salIni}:{})},{merge:true});
+      return {ok:true};
+    });
+  }catch(e){throw new Error(e.message||'Não foi possível alterar o salário. Já houve uma tentativa de corte nesta janela?');}
+  if(res.igual){fechar();toast('O salário já é esse.');return;}
+  if(res.recusou)throw new Error(res.msg?`${p.n}: ${res.msg}. O salário atual foi mantido.`:`${p.n} recusou ${fmt(nv)}/mês (aceitação ${res.ch}%). O salário atual foi mantido.`);
   fechar();toast(`Salário de ${p.n}: ${fmt(nv)}/mês.`);
 };
 A.cobrar=async({mes})=>{
