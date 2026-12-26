@@ -125,7 +125,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.2';
+const VERSAO='3.3';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -468,6 +468,7 @@ function escolherOferta(b,hc,chave){
   const el=L.filter((x,i)=>i>=(raro?4:minRank)&&!S.ov[x.id]?.origemId&&querSair(x.id)!=='aposentar'&&x.o>=ref-3);
   return el.length?el[Math.floor(h01('pj'+b.id+hc.id+chave)*el.length)]:null;
 }
+const BOT_PEND_MAX=2;
 async function gerarOfertasBots(forcar){
   const J=janelaInfo();
   if(!J.aberta||!S.base||!Object.keys(S.clubes).length)return 0;
@@ -479,32 +480,35 @@ async function gerarOfertasBots(forcar){
   const humanos=Object.values(S.clubes).filter(c=>c.dono&&!banInfo(c.dono)&&(ROST[c.id]||[]).length<S.cfg.elencoMax);
   let n=0;
   for(const hc of humanos){
+    const pend=S.props.filter(x=>x.bot&&x.paraId===hc.id&&propStatus(x)==='enviada').length;
+    const vagas=Math.max(0,BOT_PEND_MAX-pend);
     const h=h01('q'+hc.id+'|'+chave);
-    const qtd=forcar?2:(h<0.35?0:h<0.8?1:2);
-    const ordem=bots.slice().sort((a,b)=>h01('o'+a.id+hc.id+chave)-h01('o'+b.id+hc.id+chave));
-    let feitas=0;
-    for(const b of ordem){
-      if(feitas>=qtd)break;
-      const jog=escolherOferta(b,hc,chave);if(!jog)continue;
-      if(S.props.some(x=>x.jogadorId===jog.id&&x.status==='enviada'&&propStatus(x)==='enviada'))continue;
-      const q=querSair(jog.id),Lb=ROST[b.id]||[];
-      const marginal=q||Lb.filter(x=>x.o>jog.o).length>=Lb.length*0.75;
-      const emp=h01('te'+jog.id+chave)<0.3;
-      const k=h01('pv'+jog.id+chave);
-      let valor=emp?Math.round(jog.v*0.15*(0.6+0.5*k)/10000)*10000:Math.round(jog.v*(0.9+0.35*k)*(q?0.8:1)/10000)*10000;
-      let tr=null;
-      if(!emp&&(exigeTroca(b.id)||h01('pt'+jog.id+chave)<0.25))tr=pedirJogador(hc.id,jog.v*0.35);
-      // piso de negociação: jogador pouco usado pode sair barato, ou até de graça
-      let fr=0.05+0.55*h01('rs'+jog.id+chave);
-      if(marginal){fr*=0.4;if(h01('rf'+jog.id+chave)<0.25)fr=0;}
-      const reserva=Math.round(valor*fr/10000)*10000;
-      if(tr)valor=arred(valor-tr.v);
-      const ped=emp?0:salarioDe(jog.id);
-      const id=('bot_'+chave+'_'+hc.id+'_'+b.id).replace(/[^A-Za-z0-9_-]/g,'_');
+    const qtd=forcar?vagas:Math.min(vagas,h<0.72?0:h<0.97?1:2);
+    for(let slot=0;slot<qtd;slot++){
+      const sChave=chave+'|s'+slot;
+      const id=('bot_'+chave+'_'+hc.id+'_s'+slot).replace(/[^A-Za-z0-9_-]/g,'_');
       const ref=doc(db,'propostas',id);
-      const prop={jogadorId:jog.id,jogadorNome:jog.n,deId:b.id,paraId:hc.id,tipo:emp?'emprestimo':'compra',valor,trocaId:tr?tr.id:null,trocaNome:tr?tr.n:null,duracao:emp?(h01('du'+jog.id+chave)<0.5?1:2):null,opcao:emp&&h01('op'+jog.id+chave)<0.5?Math.round(jog.v*(0.9+0.2*k)/10000)*10000:null,salario:ped>0?ped:null,reserva,tentativas:0,status:'enviada',criadoMs:Date.now(),criadoPor:'bot',janelaId:J.id,origem:'venda',bot:true};
-      const criou=await runTransaction(db,async tx=>{const sn=await tx.get(ref);if(sn.exists())return false;tx.set(ref,prop);return true;});
-      if(criou){n++;feitas++;}
+      const ordem=bots.slice().sort((a,b)=>h01('o'+a.id+hc.id+sChave)-h01('o'+b.id+hc.id+sChave));
+      for(const b of ordem){
+        const jog=escolherOferta(b,hc,sChave);if(!jog)continue;
+        if(S.props.some(x=>x.jogadorId===jog.id&&propStatus(x)==='enviada'))continue;
+        const q=querSair(jog.id),Lb=ROST[b.id]||[];
+        const marginal=q||Lb.filter(x=>x.o>jog.o).length>=Lb.length*0.75;
+        const emp=h01('te'+jog.id+sChave)<0.3;
+        const k=h01('pv'+jog.id+sChave);
+        let valor=emp?Math.round(jog.v*0.15*(0.6+0.5*k)/10000)*10000:Math.round(jog.v*(0.9+0.35*k)*(q?0.8:1)/10000)*10000;
+        let tr=null;
+        if(!emp&&(exigeTroca(b.id)||h01('pt'+jog.id+sChave)<0.25))tr=pedirJogador(hc.id,jog.v*0.35);
+        let fr=0.05+0.55*h01('rs'+jog.id+sChave);
+        if(marginal){fr*=0.4;if(h01('rf'+jog.id+sChave)<0.25)fr=0;}
+        const reserva=Math.round(valor*fr/10000)*10000;
+        if(tr)valor=arred(valor-tr.v);
+        const ped=emp?0:salarioDe(jog.id);
+        const prop={jogadorId:jog.id,jogadorNome:jog.n,deId:b.id,paraId:hc.id,tipo:emp?'emprestimo':'compra',valor,trocaId:tr?tr.id:null,trocaNome:tr?tr.n:null,duracao:emp?(h01('du'+jog.id+sChave)<0.5?1:2):null,opcao:emp&&h01('op'+jog.id+sChave)<0.5?Math.round(jog.v*(0.9+0.2*k)/10000)*10000:null,salario:ped>0?ped:null,reserva,tentativas:0,status:'enviada',criadoMs:Date.now(),criadoPor:'bot',janelaId:J.id,origem:'venda',bot:true,onda:chave};
+        const r=await runTransaction(db,async tx=>{const sn=await tx.get(ref);if(sn.exists())return 'existe';tx.set(ref,prop);return 'ok';});
+        if(r==='ok')n++;
+        break;
+      }
     }
   }
   return n;
@@ -513,7 +517,7 @@ A.ofertasBots=async()=>{
   if(S.pessoa!=='neno')throw new Error('Só o admin.');
   if(!janelaInfo().aberta)throw new Error('A janela está fechada.');
   const n=await gerarOfertasBots(true);
-  toast(n?`${n} oferta(s) de bots enviada(s) (valem 3 dias).`:'Nenhuma oferta nova: sem jogadores elegíveis ou sem saldo.');
+  toast(n?`${n} oferta(s) de bots enviada(s) (valem 3 dias).`:'Nenhuma oferta nova: já há 2 pendentes ou sem jogador elegível.');
 };
 // transferências entre clubes sem dono: poucas, reservas ou jogadores que pedem para sair
 A.movBots=async()=>{
@@ -690,14 +694,17 @@ function renderMain(){
 }
 
 /* ============ Mercado ============ */
+function clubeOpts(liga,f){
+  const cl=Object.values(S.clubes).filter(c=>!liga||BC[c.id]?.liga===liga).sort((a,b)=>a.nome.localeCompare(b.nome));
+  return `<option value="">Todos os clubes</option>${!liga?`<option value="livres" ${f.clube==='livres'?'selected':''}>Livres</option>`:''}${cl.map(c=>`<option value="${c.id}" ${f.clube===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}`;
+}
 function vMercado(){
   const pos=[...new Set(S.base.jogadores.map(p=>p.p))].sort();
-  const cl=Object.values(S.clubes).sort((a,b)=>a.nome.localeCompare(b.nome));
   const f=S.f;
   $('#main').innerHTML=`<div class="filters">
     <input class="full" data-f="q" placeholder="Buscar jogador" value="${esc(f.q)}">
     <select data-f="liga"><option value="">Todas as ligas</option>${[...new Set(S.base.clubes.map(c=>c.liga).filter(Boolean))].map(l=>`<option ${f.liga===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
-    <select data-f="clube"><option value="">Todos os clubes</option><option value="livres" ${f.clube==='livres'?'selected':''}>Livres</option>${cl.map(c=>`<option value="${c.id}" ${f.clube===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select>
+    <select data-f="clube">${clubeOpts(f.liga,f)}</select>
     <select data-f="pos"><option value="">Posição</option>${pos.map(p=>`<option ${f.pos===p?'selected':''}>${p}</option>`).join('')}</select>
     <input data-f="ovr" type="number" inputmode="numeric" placeholder="Overall mínimo" value="${esc(f.ovr)}">
     <label class="full" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="livres" style="width:auto" ${f.livres?'checked':''}> Só jogadores livres</label>
@@ -1098,7 +1105,7 @@ function vAdmin(){
     <button class="bad" data-act="restaurarTudo" style="width:100%;margin-top:8px">Restaurar tudo do zero (mantém donos)</button>
     <small>Desfazer ignora o que já foi aplicado no OPF. "Limpar feed" só apaga o histórico. "Restaurar" volta elencos e saldos ao dados.json.</small>
   </div>
-  <div class="sec-t">Mercado dos bots</div><div class="card"><div class="acts"><button class="ok" data-act="ofertasBots" style="flex:1">Gerar ofertas dos bots</button><button class="sec" data-act="movBots" style="flex:1">Movimentar bots</button></div><small>As ofertas aos competidores também saem sozinhas durante a janela (a cada 3 dias) e valem 3 dias. "Movimentar bots" registra poucas trocas entre clubes sem dono.</small></div>
+  <div class="sec-t">Mercado dos bots</div><div class="card"><div class="acts"><button class="ok" data-act="ofertasBots" style="flex:1">Gerar ofertas dos bots</button><button class="sec" data-act="movBots" style="flex:1">Movimentar bots</button></div><small>As ofertas aos competidores também saem sozinhas durante a janela (em ondas a cada 3 dias, no máximo 2 pendentes por clube) e valem 3 dias. "Movimentar bots" registra poucas trocas entre clubes sem dono.</small></div>
   ${adminSalarios()}
   <div class="sec-t">Empréstimos ativos (${emps.length})</div><div class="card">${emps.map(cardEmp).join('')||'<div class="empty">Nenhum.</div>'}</div>
   <div class="sec-t">Clubes e donos (${clubes.length})</div><div class="card">
@@ -1492,6 +1499,14 @@ document.addEventListener('input',e=>{
   const k=e.target.dataset?.f;if(!k)return;
   S.f[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
   if(k==='verClube'||k==='feedPessoa'||k==='resumoJ'){renderMain();return;}
+  if(k==='liga'){
+    const sel=$('[data-f="clube"]');
+    if(sel){
+      const cl=S.f.clube,liga=S.f.liga;
+      if(cl&&!(cl==='livres'?!liga:BC[cl]?.liga===liga))S.f.clube='';
+      sel.innerHTML=clubeOpts(liga,S.f);
+    }
+  }
   S.f.pag=1;renderLista();
 });
 document.addEventListener('input',e=>{
