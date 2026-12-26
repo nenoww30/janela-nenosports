@@ -64,6 +64,35 @@ label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 .empty{color:var(--mut);text-align:center;padding:24px 8px}
 .sec-t{margin:16px 0 4px;font-size:12.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
 .money{font-size:22px;font-weight:700;margin:6px 0}
+.crow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd)}
+.crow:last-child{border-bottom:0}
+.crow .pl{flex:1;min-width:0}
+.crow .pl b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow select{width:106px;flex-shrink:0;padding:6px 8px;font-size:13px}
+.crow button{flex-shrink:0;padding:6px 9px;font-size:13px;white-space:nowrap}
+.seg{display:flex;gap:6px;margin:8px 0}
+.seg button{flex:1;padding:7px 6px;font-size:12.5px}
+.seg button.on,.acts button.on{background:var(--ac2);color:#06121f;border-color:transparent}
+.camp{padding:10px 0;border-bottom:1px solid var(--bd)}
+.camp:last-child{border-bottom:0}
+.camp-h{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.camp-h b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.camp .acts{margin-top:8px}
+.camp .acts button{flex:1;padding:7px 6px;font-size:13px}
+.pick{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:9px 10px;font-weight:500}
+.pick .pl{flex:1;min-width:0}
+.pick b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick small{display:block}
+.picklist{max-height:50vh;overflow:auto;margin-top:8px;border-top:1px solid var(--bd)}
+.pickrow{display:flex;align-items:center;gap:8px;width:100%;background:none;color:var(--tx);border:0;border-bottom:1px solid var(--bd);border-radius:0;padding:9px 2px;text-align:left;font-weight:500}
+.pickrow .pl{flex:1;min-width:0}
+.pickrow b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pickrow small{display:block}
+.pickrow .tag{flex-shrink:0}
+.frow{display:flex;align-items:center;gap:6px;margin-top:8px}
+.frow input{flex:1;min-width:0}
+.frow input[data-fase-val]{max-width:112px}
+.frow button{flex-shrink:0;padding:8px 11px}
 </style>
 </head>
 <body>
@@ -96,19 +125,20 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.1';
+const VERSAO='3.2';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
 
 /* ============ Estado ============ */
-const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},premios:[],salarios:{},cobr:{},pun:{},tab:'mercado',f:{liga:'',desejos:false,resumoJ:'',q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:'',feedPessoa:''}};
+const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},premios:[],salarios:{},cobr:{},pun:{},tab:'mercado',f:{liga:'',desejos:false,resumoJ:'',q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:'',feedPessoa:'',admQ:'',admFiltro:'todos',admLim:30,premioClube:'',premioCamp:'',premioFase:''}};
 let BJ=new Map(), BC={}, ROST={}, unsubs=[];
 const A={};
 
 /* ============ Utilitários ============ */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const fmt=v=>{v=Math.round(v||0);const a=Math.abs(v);if(a>=1e6)return '€'+(v/1e6).toFixed(v%1e6===0?0:1).replace('.',',')+' mi';if(a>=1e3)return '€'+Math.round(v/1e3)+' mil';return '€'+v;};
 // valores: aceita 36M, 1,5M, 500K, 36.000.000
 const parseMoney=t=>{
@@ -902,7 +932,8 @@ function vClubes(){
   const tr=S.transf.filter(t=>!t.desfeita&&t.janelaId===J.id&&(t.tipo==='compra'||t.tipo==='emprestimo'));
   const comp=tr.filter(t=>t.paraId===sel).length,vend=tr.filter(t=>t.deId===sel).length;
   const emps=S.emps.filter(e=>(e.deId===sel||e.paraId===sel)&&e.status==='ativo');
-  $('#main').innerHTML=`<select data-f="verClube">${todos.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nome)}${x.dono?' · '+PESSOAS[x.dono].nome:''}</option>`).join('')}</select>
+  $('#main').innerHTML=`${meus.length>1?`<div class="acts" style="margin:0 0 8px">${meus.map(x=>`<button class="sec ${x.id===sel?'on':''}" data-act="pickClube" data-id="${x.id}" data-dest="verClube">${esc(x.nome)}</button>`).join('')}</div>`:''}
+  <button class="pick" data-act="clubePicker" data-dest="verClube">${escudo(c.id)}<span class="pl"><b>${esc(c.nome)}</b><small>${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</small></span><span class="mut">trocar ▾</span></button>
   <div class="card"><h3>${escudo(c.id)}${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${!c.dono&&exigeTroca(c.id)?'<div class="mut">Nesta janela só negocia com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
   ${(S.premios||[]).some(x=>x.clubeId===sel)?`<div class="sec-t">Verbas recebidas</div><div class="card">${S.premios.filter(x=>x.clubeId===sel).slice(0,6).map(x=>`<div class="row"><div class="pl"><b>${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div></div>`).join('')}</div>`:''}
   ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
@@ -953,6 +984,42 @@ function vFeed(){
   <div class="card">${L.map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${lado(t,'de')} → ${lado(t,'para')}${t.valor?' · '+fmt(t.valor):''}${t.trocaNome?' · troca: '+esc(t.trocaNome):''} · ${dt(t.criadoMs)}</small></div>${t.desfeita?'<span class="tag recusada">desfeita</span>':S.pessoa==='neno'?`<span class="tag ${t.aplicada?'aplicada':'enviada'}">${t.aplicada?'no OPF':'pendente'}</span>`:''}</div>`).join('')||'<div class="empty">Nenhuma transferência.</div>'}</div>`;
 }
 
+/* ============ Admin — helpers de UI ============ */
+function formatoCamp(c){
+  if(c?.formato==='pontos'||c?.formato==='mata')return c.formato;
+  const ks=Object.keys(c?.fases||{});
+  return (/brasileir/i.test(c?.nome||'')||ks.some(k=>/lugar|º/.test(k)))?'pontos':'mata';
+}
+function renderAdmSeg(){
+  const box=$('#adm-seg');if(!box)return;
+  const f=S.f.admFiltro||'todos';
+  box.innerHTML=[['todos','Todos'],['sem','Sem dono'],['com','Com dono']].map(([k,l])=>`<button class="${f===k?'on':'sec'}" data-act="admFiltro" data-f="${k}">${l}</button>`).join('');
+}
+function renderAdmClubes(){
+  const box=$('#adm-clubes');if(!box)return;
+  const q=norm(S.f.admQ||''),f=S.f.admFiltro||'todos',lim=Math.max(10,S.f.admLim||30);
+  let L=Object.values(S.clubes).sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(f==='sem')L=L.filter(c=>!c.dono);else if(f==='com')L=L.filter(c=>c.dono);
+  if(q)L=L.filter(c=>norm(c.nome).includes(q));
+  const show=L.slice(0,lim);
+  box.innerHTML=show.map(x=>`<div class="crow"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}${!x.dono&&exigeTroca(x.id)?' · exige troca':''}</small></div><select data-chg="setDono" data-id="${x.id}"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select><button class="sec" data-act="saldo" data-id="${x.id}">Saldo</button></div>`).join('')||'<div class="empty">Nenhum clube encontrado.</div>';
+  const mais=$('#adm-mais');if(mais)mais.innerHTML=L.length>show.length?`<button class="sec" data-act="admMais" style="width:100%;margin-top:8px">Mostrar mais (${L.length-show.length} restante(s))</button>`:`<small style="display:block;margin-top:8px">${L.length} de ${Object.keys(S.clubes).length} clube(s)</small>`;
+}
+const PICK={dest:'verClube',q:'',lim:50};
+function renderPickList(){
+  const box=$('#pick-list');if(!box)return;
+  const q=norm(PICK.q);
+  const todos=Object.values(S.clubes).filter(c=>!q||norm(c.nome).includes(q)).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const show=todos.slice(0,PICK.lim);
+  box.innerHTML=(show.map(c=>`<button class="pickrow" data-act="pickClube" data-id="${c.id}" data-dest="${PICK.dest}">${escudo(c.id)}<span class="pl"><b>${esc(c.nome)}</b><small>${c.dono?esc(PESSOAS[c.dono].nome):'sem dono'} · ${fmt(c.saldo||0)}</small></span>${c.dono?`<span class="tag aplicada">${esc(PESSOAS[c.dono].abr)}</span>`:''}</button>`).join('')||'<div class="empty">Nenhum clube encontrado.</div>')+(todos.length>show.length?`<button class="sec" data-act="pickMais" style="width:100%;margin-top:8px">Mostrar mais (${todos.length-show.length} restantes)</button>`:'');
+  const cnt=$('#pick-count');if(cnt)cnt.textContent=`${todos.length} clube(s)${q?` para "${PICK.q}"`:''}`;
+}
+function abrirPicker(dest){
+  PICK.dest=dest||'verClube';PICK.q='';PICK.lim=50;
+  modal(`<h3>Escolher clube</h3><input id="pick-q" placeholder="Buscar pelo nome…" autocomplete="off"><div class="mut" id="pick-count" style="margin-top:6px"></div><div id="pick-list" class="picklist"></div>`);
+  renderPickList();
+}
+
 /* ============ Admin ============ */
 function vAdmin(){
   if(S.pessoa!=='neno'){$('#main').innerHTML='<div class="empty">Só o admin.</div>';return;}
@@ -962,12 +1029,20 @@ function vAdmin(){
   const faltam=S.base.clubes.filter(x=>!S.clubes[x.id]).length;
   const emps=S.emps.filter(e=>e.status==='ativo');
   const modo=c.forcar==='aberta'?'aberta (manual)':c.forcar==='fechada'?'fechada (manual)':'automática (calendário)';
+  const faltaCamps=Object.entries(COMPETICOES).filter(([n])=>!S.camps.some(x=>x.nome===n));
+  const clubePremio=S.clubes[S.f.premioClube]?S.clubes[S.f.premioClube]:(clubes.find(x=>x.dono)||clubes[0]);
+  if(clubePremio)S.f.premioClube=clubePremio.id;
+  if(S.f.premioCamp&&!S.camps.some(x=>x.id===S.f.premioCamp)){S.f.premioCamp='';S.f.premioFase='';}
+  const campPremio=S.camps.find(x=>x.id===S.f.premioCamp)||null;
+  const fasesPremio=Object.entries(campPremio?.fases||{});
+  if(S.f.premioFase&&!fasesPremio.some(([k])=>k===S.f.premioFase))S.f.premioFase='';
+  const fmtPremio=campPremio?formatoCamp(campPremio):null;
+  const faseLbl=fmtPremio==='pontos'?'Posição final':fmtPremio==='mata'?'Fase alcançada':'Fase / posição';
   $('#main').innerHTML=`
   <div class="sec-t">Janela</div><div class="card">
     <div>${J.aberta?'🟢 Aberta':'🔒 Fechada'} · modo: <b>${modo}</b></div>
     <div class="acts"><button class="ok" data-act="janela" data-m="aberta">Abrir</button><button class="bad" data-act="janela" data-m="fechada">Fechar</button><button class="sec" data-act="janela" data-m="auto">Automático</button></div>
     <button class="sec" data-act="renda" style="width:100%;margin-top:10px">Creditar renda fixa (${fmt(c.rendaFixa)}) aos clubes com dono</button>
-
   </div>
   <div class="sec-t">Regras</div><div class="card">
     <div class="grid2">
@@ -981,6 +1056,36 @@ function vAdmin(){
       <div><label>Clube sem dono paga até (fator do valor)</label><input id="cfg-fv" type="number" step="0.05" value="${c.fatorVendaIA}"></div>
     </div>
     <button style="width:100%;margin-top:10px" data-act="cfgSalvar">Salvar regras</button>
+  </div>
+  <div class="sec-t">Campeonatos</div><div class="card">
+    <small>Pontos corridos: prêmio por posição final. Mata-mata: prêmio por fase alcançada. Cadastre os valores em "Posições"/"Fases" — depois eles entram sozinhos ao lançar a verba.</small>
+    <div style="margin-top:6px">
+    ${S.camps.map(x=>{
+      const f=formatoCamp(x),n=Object.keys(x.fases||{}).length;
+      return `<div class="camp">
+        <div class="camp-h"><b>${esc(x.nome)}</b><span class="tag ${x.ativo?'aplicada':'recusada'}">${x.ativo?'em andamento':'encerrado'}</span></div>
+        <small>${f==='pontos'?'Pontos corridos':'Mata-mata'} · ${n?n+(f==='pontos'?' posição(ões)':' fase(s)')+' com prêmio':'sem premiação cadastrada'} · ${x.congelado?'elenco congelado':'acompanha as janelas'}</small>
+        <div class="acts">
+          <button class="sec" data-act="campFases" data-id="${x.id}">${f==='pontos'?'Posições':'Fases'}</button>
+          <button class="sec" data-act="campAtivo" data-id="${x.id}">${x.ativo?'Encerrar':'Reabrir'}</button>
+          <button class="sec" data-act="campCongelar" data-id="${x.id}">${x.congelado?'Descongelar':'Congelar'}</button>
+        </div></div>`;
+    }).join('')||'<div class="empty">Nenhum campeonato.</div>'}
+    </div>
+    ${faltaCamps.length?`<button class="ok" data-act="campPadrao" style="width:100%;margin-top:8px">${faltaCamps.length===3?'Criar Brasileirão, Copa do Brasil e Supercopa':`Criar ${faltaCamps.length} campeonato(s) padrão que falta(m)`}</button>`:''}
+    <button class="sec" data-act="campNovo" style="width:100%;margin-top:8px">+ Novo campeonato</button>
+  </div>
+  <div class="sec-t">Lançar premiação (verba)</div><div class="card">
+    <label>1. Campeonato</label>
+    <select id="pr-camp" data-chg="verbaCamp"><option value="">(sem campeonato)</option>${S.camps.map(x=>`<option value="${x.id}" ${x.id===S.f.premioCamp?'selected':''}>${esc(x.nome)} · ${formatoCamp(x)==='pontos'?'pontos corridos':'mata-mata'}</option>`).join('')}</select>
+    <label id="pr-fase-lbl">2. ${faseLbl}</label>
+    <select id="pr-fase" data-chg="verbaFase"><option value="">(livre)</option>${fasesPremio.map(([k,v])=>`<option value="${esc(k)}" ${k===S.f.premioFase?'selected':''}>${esc(k)} · ${fmt(v)}</option>`).join('')}</select>
+    <label>3. Clube</label>
+    <button class="pick" id="pr-clube-btn" data-act="clubePicker" data-dest="premio">${escudo(clubePremio?.id)}<span class="pl"><b>${esc(clubePremio?.nome||'Escolher clube')}</b><small>${clubePremio?(clubePremio.dono?esc(PESSOAS[clubePremio.dono].nome):'sem dono')+' · '+fmt(clubePremio.saldo||0):'sem clubes'}</small></span><span class="mut">trocar ▾</span></button>
+    <div class="grid2"><div><label>4. Valor (€)</label><input id="pr-val" data-money inputmode="text" autocomplete="off" placeholder="ex.: 500K ou 2M"></div><div><label>5. Descrição (opcional)</label><input id="pr-desc" placeholder="ex.: campeão"></div></div>
+    <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Adicionar verba ao clube</button>
+    <small>Ao escolher campeonato e ${faseLbl.toLowerCase()}, o valor já vem preenchido. O saldo do clube recebe a verba na hora.</small>
+    ${(S.premios||[]).slice(0,8).map(x=>`<div class="crow"><div class="pl"><b>${esc(cn(x.clubeId))} · ${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div><button class="sec" data-act="premioDesfazer" data-id="${x.id}">Desfazer</button></div>`).join('')}
   </div>
   <div class="sec-t">Pendentes no OPF (${pend.length})</div><div class="card">
     ${pend.slice(0,30).map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.trocaNome?' · troca: '+esc(t.trocaNome):''}</small></div>${t.tipo!=='devolucao'?`<button class="bad" data-act="desfazer" data-id="${t.id}">Desfazer</button>`:''}</div>`).join('')||'<div class="empty">Nada pendente.</div>'}
@@ -996,25 +1101,15 @@ function vAdmin(){
   <div class="sec-t">Mercado dos bots</div><div class="card"><div class="acts"><button class="ok" data-act="ofertasBots" style="flex:1">Gerar ofertas dos bots</button><button class="sec" data-act="movBots" style="flex:1">Movimentar bots</button></div><small>As ofertas aos competidores também saem sozinhas durante a janela (a cada 3 dias) e valem 3 dias. "Movimentar bots" registra poucas trocas entre clubes sem dono.</small></div>
   ${adminSalarios()}
   <div class="sec-t">Empréstimos ativos (${emps.length})</div><div class="card">${emps.map(cardEmp).join('')||'<div class="empty">Nenhum.</div>'}</div>
-  <div class="sec-t">Clubes e donos</div><div class="card">
+  <div class="sec-t">Clubes e donos (${clubes.length})</div><div class="card">
     ${clubesAntigos().length?`<button class="bad" data-act="trocarBase" style="width:100%;margin-bottom:8px">Trocar base: remover ${clubesAntigos().length} clube(s) de teste</button>`:''}
     ${faltam?`<button class="ok" data-act="seed" style="width:100%;margin-bottom:8px">Inicializar ${faltam} clube(s) a partir do dados.json</button>`:''}
-    ${clubes.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${fmt(x.saldo||0)}</small></div><div class="r"><select data-chg="setDono" data-id="${x.id}" style="width:130px"><option value="">Sem dono</option>${Object.keys(PESSOAS).map(k=>`<option value="${k}" ${x.dono===k?'selected':''}>${PESSOAS[k].nome}</option>`).join('')}</select>${!x.dono&&exigeTroca(x.id)?'<span class="tag enviada">exige troca</span>':''}<button class="sec" data-act="saldo" data-id="${x.id}">Editar saldo</button></div></div>`).join('')||'<div class="empty">Sem clubes.</div>'}
-  </div>
-  <div class="sec-t">Campeonatos</div><div class="card">
-    ${S.camps.map(x=>`<div class="row"><div class="pl"><b>${esc(x.nome)}</b><small>${x.ativo?'em andamento':'encerrado'}${x.congelado?' · elenco congelado':' · acompanha as janelas'}</small></div><div class="r"><button class="sec" data-act="campFases" data-id="${x.id}">Fases</button><button class="sec" data-act="campAtivo" data-id="${x.id}">${x.ativo?'Encerrar':'Reabrir'}</button><button class="sec" data-act="campCongelar" data-id="${x.id}">${x.congelado?'Descongelar':'Congelar'}</button></div></div>`).join('')||'<div class="empty">Nenhum campeonato.</div>'}
-    <button class="ok" data-act="campPadrao" style="width:100%;margin-top:8px">Criar Brasileirão, Copa do Brasil e Supercopa</button>
-    <button class="sec" data-act="campNovo" style="width:100%;margin-top:8px">Novo campeonato</button>
-  </div>
-  <div class="sec-t">Adicionar verba</div><div class="card">
-    <label>Clube / competidor</label><select id="pr-clube">${clubes.slice().sort((a,b)=>(b.dono?1:0)-(a.dono?1:0)||a.nome.localeCompare(b.nome)).map(x=>`<option value="${x.id}">${esc(x.nome)}${x.dono?' · '+esc(PESSOAS[x.dono].nome):''}</option>`).join('')}</select>
-    <label>Campeonato</label><select id="pr-camp" data-chg="verbaCamp"><option value="">(nenhum)</option>${S.camps.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join('')}</select>
-    <label>Fase alcançada</label><select id="pr-fase" data-chg="verbaFase"><option value="">(livre)</option></select>
-    <div class="grid2"><div><label>Valor (€)</label><input id="pr-val" data-money inputmode="text" autocomplete="off" placeholder="ex.: 500K ou 2M"></div><div><label>Descrição</label><input id="pr-desc" placeholder="ex.: chegou às quartas"></div></div>
-    <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Adicionar verba</button>
-    <small>Cadastre a premiação de cada fase em Campeonatos → Fases (ex.: Oitavas=500000). Aí é só escolher a fase e o valor já vem preenchido.</small>
-    ${(S.premios||[]).slice(0,8).map(x=>`<div class="row"><div class="pl"><b>${esc(cn(x.clubeId))} · ${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div><button class="sec" data-act="premioDesfazer" data-id="${x.id}">Desfazer</button></div>`).join('')}
+    <input id="adm-clube-q" placeholder="Buscar clube pelo nome…" value="${esc(S.f.admQ||'')}" autocomplete="off">
+    <div class="seg" id="adm-seg"></div>
+    <div id="adm-clubes"></div>
+    <div id="adm-mais"></div>
   </div>`;
+  renderAdmSeg();renderAdmClubes();
 }
 const num=(id,d)=>{const e=$(id);const v=e.dataset.money!==undefined?parseMoney(e.value):parseFloat(e.value);return Number.isFinite(v)?v:d;};
 A.janela=async({m})=>{
@@ -1151,16 +1246,16 @@ A.trocarBase=async()=>{
   toast('Base antiga removida. Agora toque em "Inicializar clubes".');
 };
 const COMPETICOES={
-  'Brasileirão 2026':{'1º lugar':20e6,'2º lugar':14e6,'3º lugar':10e6,'4º lugar':8e6,'5º a 8º':5e6,'9º a 16º':2e6,'17º a 20º':1e6},
-  'Copa do Brasil':{'Fase inicial':500e3,'Oitavas':1e6,'Quartas':1.5e6,'Semifinal':3e6,'Vice':8e6,'Campeão':15e6},
-  'Supercopa do Brasil':{'Vice':1e6,'Campeão':3e6}
+  'Brasileirão 2026':{formato:'pontos',fases:{'1º lugar':20e6,'2º lugar':14e6,'3º lugar':10e6,'4º lugar':8e6,'5º a 8º':5e6,'9º a 16º':2e6,'17º a 20º':1e6}},
+  'Copa do Brasil':{formato:'mata',fases:{'Fase inicial':500e3,'Oitavas':1e6,'Quartas':1.5e6,'Semifinal':3e6,'Vice':8e6,'Campeão':15e6}},
+  'Supercopa do Brasil':{formato:'mata',fases:{'Vice':1e6,'Campeão':3e6}}
 };
 A.campPadrao=async()=>{
   if(S.pessoa!=='neno')throw new Error('Só o admin.');
   const falta=Object.entries(COMPETICOES).filter(([n])=>!S.camps.some(c=>c.nome===n));
   if(!falta.length)throw new Error('Esses campeonatos já existem.');
   let k=Date.now();
-  for(const [nome,fases] of falta)await addDoc(collection(db,'campeonatos'),{nome,fases,ativo:true,congelado:false,criadoMs:k++});
+  for(const [nome,def] of falta)await addDoc(collection(db,'campeonatos'),{nome,formato:def.formato,fases:def.fases,ativo:true,congelado:false,criadoMs:k++});
   toast(falta.length+' campeonato(s) criado(s).');
 };
 async function apagarLote(col,ids){
@@ -1265,42 +1360,110 @@ A.zerarInfracoes=async({k})=>{
   if(!confirm('Zerar as infrações e liberar o transferban de '+PESSOAS[k].nome+'?'))return;
   await setDoc(doc(db,'config','punicoes'),{pessoas:{[k]:{n:0,de:0,ate:-1}}},{merge:true});
 };
-A.campNovo=async()=>{
-  const n=prompt('Nome do campeonato:');if(!n)return;
-  await addDoc(collection(db,'campeonatos'),{nome:n.trim(),ativo:true,congelado:false,criadoMs:Date.now()});
+A.campNovo=()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  modal(`<h3>Novo campeonato</h3>
+    <label>Nome</label><input id="cn-n" placeholder="Ex.: Copa Verde" autocomplete="off">
+    <label>Tipo de disputa</label>
+    <select id="cn-f"><option value="pontos">Pontos corridos — prêmio por posição final</option><option value="mata">Mata-mata — prêmio por fase alcançada</option></select>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="campNovoOk" style="flex:1">Criar</button></div>
+    <small>A premiação sai em branco; cadastre depois em "Posições" ou "Fases".</small>`);
+  setTimeout(()=>$('#cn-n')?.focus(),50);
+};
+A.campNovoOk=async()=>{
+  const n=($('#cn-n')?.value||'').trim();
+  if(!n)throw new Error('Digite o nome do campeonato.');
+  if(S.camps.some(c=>norm(c.nome)===norm(n)))throw new Error('Já existe um campeonato com esse nome.');
+  const formato=$('#cn-f')?.value==='pontos'?'pontos':'mata';
+  await addDoc(collection(db,'campeonatos'),{nome:n,formato,fases:{},ativo:true,congelado:false,criadoMs:Date.now()});
+  fechar();toast(`Campeonato criado. Toque em "${formato==='pontos'?'Posições':'Fases'}" para cadastrar os prêmios.`);
 };
 A.campAtivo=async({id})=>{const c=S.camps.find(x=>x.id===id);await updateDoc(doc(db,'campeonatos',id),{ativo:!c.ativo});};
 A.campCongelar=async({id})=>{const c=S.camps.find(x=>x.id===id);await updateDoc(doc(db,'campeonatos',id),{congelado:!c.congelado});};
+let FED=null;
+function renderFasesEdit(){
+  if(!FED)return;
+  const c=S.camps.find(x=>x.id===FED.id);
+  const pontos=FED.formato==='pontos',lbl=pontos?'posição':'fase';
+  modal(`<h3>Premiação — ${esc(c?.nome||'')}</h3>
+    <p class="mut" style="margin:0 0 8px">${pontos?'Pontos corridos: cadastre o prêmio por posição final (ex.: 1º lugar, 2º lugar, 5º a 8º).':'Mata-mata: cadastre o prêmio por fase alcançada (ex.: Oitavas, Semifinal, Campeão).'} Ao lançar a verba, o valor da ${lbl} já vem preenchido.</p>
+    ${FED.itens.map((it,i)=>`<div class="frow"><input data-fase-nome="${i}" value="${esc(it[0])}" placeholder="${pontos?'Ex.: 1º lugar':'Ex.: Oitavas'}" autocomplete="off"><input data-fase-val="${i}" inputmode="text" value="${it[1]?esc(fm(it[1])):''}" placeholder="Valor (500K, 2M)" autocomplete="off"><button class="bad" data-act="campFaseDel" data-i="${i}" aria-label="Remover">×</button></div>`).join('')||`<div class="empty">Nenhuma ${lbl} cadastrada.</div>`}
+    <button class="sec" data-act="campFaseAdd" style="width:100%;margin-top:8px">+ Adicionar ${lbl}</button>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="campFasesSalvar" style="flex:1">Salvar premiação</button></div>`);
+}
+function coletarFases(){
+  if(!FED)return;
+  const nomes=document.querySelectorAll('[data-fase-nome]');
+  const vals=document.querySelectorAll('[data-fase-val]');
+  FED.itens=[...nomes].map((el,i)=>{
+    const raw=vals[i]?.value.trim()||'';
+    return [el.value.trim(),raw?parseMoney(raw):''];
+  });
+}
+A.campFases=({id})=>{
+  const c=S.camps.find(x=>x.id===id);if(!c)return;
+  FED={id,formato:formatoCamp(c),itens:Object.entries(c.fases||{}).map(([n,v])=>[n,v])};
+  renderFasesEdit();
+};
+A.campFaseAdd=()=>{coletarFases();if(!FED)return;FED.itens.push(['','']);renderFasesEdit();};
+A.campFaseDel=({i})=>{coletarFases();if(!FED)return;FED.itens.splice(+i,1);renderFasesEdit();};
+A.campFasesSalvar=async()=>{
+  if(!FED)return;
+  const nomes=document.querySelectorAll('[data-fase-nome]');
+  const vals=document.querySelectorAll('[data-fase-val]');
+  const fases={};
+  for(let i=0;i<nomes.length;i++){
+    const n=nomes[i].value.trim(),raw=(vals[i]?.value||'').trim();
+    if(!n&&!raw)continue;
+    if(!n)throw new Error('Dê um nome para todas as linhas.');
+    if(!/\d/.test(raw))throw new Error(`Informe o valor de "${n}" (ex.: 500K ou 2M).`);
+    if(fases[n]!=null)throw new Error(`"${n}" está repetido.`);
+    const v=parseMoney(raw);
+    if(v<=0)throw new Error(`O valor de "${n}" precisa ser maior que zero.`);
+    fases[n]=Math.round(v);
+  }
+  if(!Object.keys(fases).length)throw new Error('Cadastre pelo menos uma linha.');
+  await updateDoc(doc(db,'campeonatos',FED.id),{fases,formato:FED.formato});
+  FED=null;fechar();toast('Premiação salva.');
+};
 A.verbaCamp=(d,el)=>{
-  const c=S.camps.find(x=>x.id===el.value);
+  S.f.premioCamp=el.value;S.f.premioFase='';
+  const c=S.camps.find(x=>x.id===el.value),f=c?formatoCamp(c):null;
+  const lbl=$('#pr-fase-lbl');if(lbl)lbl.textContent='2. '+(f==='pontos'?'Posição final':f==='mata'?'Fase alcançada':'Fase / posição');
   $('#pr-fase').innerHTML='<option value="">(livre)</option>'+Object.entries(c?.fases||{}).map(([k,v])=>`<option value="${esc(k)}">${esc(k)} · ${fmt(v)}</option>`).join('');
 };
 A.verbaFase=(d,el)=>{
+  S.f.premioFase=el.value;
   const c=S.camps.find(x=>x.id===$('#pr-camp').value),v=c?.fases?.[el.value];
-  if(v!=null){$('#pr-val').value=fm(v);if(!$('#pr-desc').value)$('#pr-desc').value=el.value;}
+  const desc=$('#pr-desc');
+  if(v!=null){
+    $('#pr-val').value=fm(v);
+    if(desc&&(!desc.value||desc.dataset.auto==='1')){desc.value=el.value;desc.dataset.auto='1';}
+  }else if(desc?.dataset.auto==='1'){desc.value='';desc.dataset.auto='';}
 };
-A.campFases=async({id})=>{
-  const c=S.camps.find(x=>x.id===id);
-  const atual=Object.entries(c.fases||{}).map(([k,v])=>k+'='+fm(v)).join('; ');
-  const t=prompt('Premiação por fase, no formato Fase=valor separado por ; (ex.: 500K, 1,2M).\nEx.: Oitavas=500K; Quartas=800K; Semi=1,2M; Campeão=3M',atual);
-  if(t===null)return;
-  const fases={};
-  for(const parte of t.split(/[;\n]/)){
-    const m=parte.trim().match(/^(.+?)\s*=\s*(.+)$/);
-    if(!m||!/\d/.test(m[2]))continue;
-    fases[m[1].trim()]=parseMoney(m[2]);
+A.clubePicker=({dest})=>abrirPicker(dest);
+A.pickClube=({id,dest})=>{
+  const c=S.clubes[id];if(!c)return;
+  if(dest==='premio'){
+    S.f.premioClube=id;fechar();
+    const b=$('#pr-clube-btn');
+    if(b){b.innerHTML=`${escudo(c.id)}<span class="pl"><b>${esc(c.nome)}</b><small>${c.dono?esc(PESSOAS[c.dono].nome):'sem dono'} · ${fmt(c.saldo||0)}</small></span><span class="mut">trocar ▾</span>`;return;}
+    renderMain();return;
   }
-  await updateDoc(doc(db,'campeonatos',id),{fases});
-  toast(Object.keys(fases).length+' fase(s) salva(s).');
+  S.f.verClube=id;fechar();renderMain();
 };
+A.pickMais=()=>{PICK.lim+=60;renderPickList();};
+A.admFiltro=({f})=>{S.f.admFiltro=f||'todos';S.f.admLim=30;renderAdmSeg();renderAdmClubes();};
+A.admMais=()=>{S.f.admLim=Math.max(10,S.f.admLim||30)+30;renderAdmClubes();};
 A.premio=async()=>{
-  const clube=$('#pr-clube').value,valor=num('#pr-val',0),camp=$('#pr-camp').value,fase=$('#pr-fase').value;
-  if(!clube||valor<=0)throw new Error('Escolha o clube e um valor maior que zero.');
+  const clube=S.f.premioClube,valor=num('#pr-val',0),camp=$('#pr-camp').value,fase=$('#pr-fase').value;
+  if(!clube||!S.clubes[clube])throw new Error('Escolha o clube.');
+  if(valor<=0)throw new Error('Informe um valor maior que zero.');
   const b=writeBatch(db);
   b.update(doc(db,'clubes',clube),{saldo:increment(Math.round(valor))});
   b.set(doc(collection(db,'premios')),{clubeId:clube,campeonatoId:camp||null,fase:fase||null,valor:Math.round(valor),descricao:$('#pr-desc').value||'',em:Date.now()});
   await b.commit();
-  $('#pr-val').value='';$('#pr-desc').value='';
+  $('#pr-val').value='';const desc=$('#pr-desc');desc.value='';delete desc.dataset.auto;
   toast(`Verba de ${fmt(valor)} adicionada a ${cn(clube)}.`);
 };
 A.premioDesfazer=async({id})=>{
@@ -1330,6 +1493,12 @@ document.addEventListener('input',e=>{
   S.f[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
   if(k==='verClube'||k==='feedPessoa'||k==='resumoJ'){renderMain();return;}
   S.f.pag=1;renderLista();
+});
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.id==='pick-q'){PICK.q=el.value;PICK.lim=50;renderPickList();return;}
+  if(el.id==='adm-clube-q'){S.f.admQ=el.value;S.f.admLim=30;renderAdmClubes();return;}
+  if(el.id==='pr-desc')delete el.dataset.auto;
 });
 function dicaValor(el){
   let h=el.nextElementSibling;
