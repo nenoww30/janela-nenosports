@@ -131,13 +131,13 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.8';
+const VERSAO='3.9';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,janelaIni:null,janelaFim:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
 
 /* ============ Estado ============ */
-const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},premios:[],salarios:{},cobr:{},pun:{},tab:'mercado',f:{liga:'',desejos:false,resumoJ:'',q:'',clube:'',pos:'',ovr:'',livres:false,pag:1,verClube:'',feedPessoa:'',admQ:'',admFiltro:'todos',admLim:30,premioClube:'',premioCamp:'',premioFase:''}};
+const S={pessoa:null,base:null,clubes:{},ov:{},props:[],transf:[],emps:[],camps:[],cfg:{...DEF},premios:[],salarios:{},cobr:{},pun:{},tab:'mercado',f:{liga:'',desejos:false,resumoJ:'',q:'',clube:'',pos:'',ovr:'',vmin:'',vmax:'',ord:'',livres:false,pag:1,verClube:'',feedPessoa:'',admQ:'',admFiltro:'todos',admLim:30,premioClube:'',premioCamp:'',premioFase:''}};
 let BJ=new Map(), BC={}, ROST={}, unsubs=[];
 const A={};
 
@@ -805,6 +805,9 @@ function vMercado(){
     <select data-f="clube">${clubeOpts(f.liga,f)}</select>
     <select data-f="pos"><option value="">Posição</option>${pos.map(p=>`<option ${f.pos===p?'selected':''}>${p}</option>`).join('')}</select>
     <input data-f="ovr" type="number" inputmode="numeric" placeholder="Overall mínimo" value="${esc(f.ovr)}">
+    <div><input data-f="vmin" data-money inputmode="text" autocomplete="off" placeholder="Valor mín. (ex.: 2M)" value="${esc(f.vmin)}"></div>
+    <div><input data-f="vmax" data-money inputmode="text" autocomplete="off" placeholder="Valor máx. (ex.: 50M)" value="${esc(f.vmax)}"></div>
+    <select class="full" data-f="ord"><option value="" ${!f.ord?'selected':''}>Ordenar: Overall (padrão)</option><option value="valor-desc" ${f.ord==='valor-desc'?'selected':''}>Ordenar: mais caro primeiro</option><option value="valor-asc" ${f.ord==='valor-asc'?'selected':''}>Ordenar: mais barato primeiro</option></select>
     <label class="full" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="livres" style="width:auto" ${f.livres?'checked':''}> Só jogadores livres</label>
     <label class="full" style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="desejos" style="width:auto" ${f.desejos?'checked':''}> Só minha lista de desejos ★</label>
   </div><div id="lista"></div>`;
@@ -813,12 +816,13 @@ function vMercado(){
 function renderLista(){
   const el=$('#lista');if(!el)return;
   const f=S.f,q=f.q.trim().toLowerCase(),J=janelaInfo(),meus=meusClubes();
-  const des=desejosIds();
+  const des=desejosIds(),vmin=parseMoney(f.vmin),vmax=parseMoney(f.vmax),ord=f.ord||'';
+  if(vmin&&vmax&&vmin>vmax){el.innerHTML='<div class="empty">O valor mínimo é maior que o valor máximo.</div>';return;}
   let L=S.base.jogadores.filter(p=>{
     const c=eff(p.id);
     if(c==='aposentados')return false;
-    return (!q||p.n.toLowerCase().includes(q))&&(!f.clube||c===f.clube)&&(!f.pos||p.p===f.pos)&&(!f.ovr||p.o>=+f.ovr)&&(!f.livres||c==='livres')&&(!f.desejos||des.has(p.id))&&(!f.liga||BC[c]?.liga===f.liga);
-  }).sort((a,b)=>b.o-a.o);
+    return (!q||p.n.toLowerCase().includes(q))&&(!f.clube||c===f.clube)&&(!f.pos||p.p===f.pos)&&(!f.ovr||p.o>=+f.ovr)&&(!vmin||p.v>=vmin)&&(!vmax||p.v<=vmax)&&(!f.livres||c==='livres')&&(!f.desejos||des.has(p.id))&&(!f.liga||BC[c]?.liga===f.liga);
+  }).sort(ord==='valor-desc'?((a,b)=>(b.v-a.v)||(b.o-a.o)):ord==='valor-asc'?((a,b)=>(a.v-b.v)||(b.o-a.o)):((a,b)=>b.o-a.o));
   const tot=L.length;L=L.slice(0,40*f.pag);
   el.innerHTML=`<div class="card">${L.map(p=>{
     const c=eff(p.id),ov=S.ov[p.id];
