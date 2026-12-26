@@ -89,6 +89,11 @@ label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 .pickrow b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pickrow small{display:block}
 .pickrow .tag{flex-shrink:0}
+.pvals{display:block;line-height:1.35;white-space:nowrap}
+.pvals span{color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.03em;margin-right:3px}
+.row .pl .pvals b{display:inline;overflow:visible;color:var(--tx);font-weight:600;font-size:12.5px;white-space:nowrap}
+.pacts{gap:5px;justify-content:flex-end;max-width:200px}
+.pacts button{padding:5px 9px;font-size:12.5px}
 .frow{display:flex;align-items:center;gap:6px;margin-top:8px}
 .frow input{flex:1;min-width:0}
 .frow input[data-fase-val]{max-width:112px}
@@ -125,7 +130,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.3';
+const VERSAO='3.4';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -283,8 +288,53 @@ const mesTxt=m=>m.slice(5)+'/'+m.slice(0,4);
 const pkey=m=>'m'+m.replace('-','');
 let _sT=null,_sM=new Map();
 function salMap(){if(_sT!==S.transf){_sT=S.transf;_sM=new Map();[...S.transf].sort((a,b)=>a.criadoMs-b.criadoMs).forEach(t=>{if(!t.desfeita&&t.salario!=null)_sM.set(+t.jogadorId,+t.salario);});}return _sM;}
-const salarioDe=pid=>{const o=S.salarios['j'+pid];if(o!=null)return +o||0;const m=salMap().get(+pid);if(m!=null)return m;return +(BJ.get(+pid)?.s)||0;};
+const salarioDe=pid=>{
+  const ov=S.ov[pid]?.salario;if(ov!=null)return +ov||0;
+  const o=S.salarios['j'+pid];if(o!=null)return +o||0;
+  const m=salMap().get(+pid);if(m!=null)return m;
+  return +(BJ.get(+pid)?.s)||0;
+};
 const totalSalarios=cid=>(ROST[cid]||[]).reduce((t,p)=>t+salarioDe(p.id),0);
+const salRef=j=>(j.s&&j.s>0)?j.s:Math.max(10000,Math.round(j.v*0.004/10000)*10000);
+function salarioExplicito(pid){
+  if(S.ov[pid]?.salario!=null)return true;
+  if(S.salarios['j'+pid]!=null)return true;
+  if(salMap().has(+pid))return true;
+  return !!(BJ.get(+pid)?.s);
+}
+function estadoJogador(pid,novoSal){
+  const j=BJ.get(+pid);if(!j)return null;
+  const atual=salarioDe(pid);
+  const sal=novoSal!=null?Math.max(0,Math.round(novoSal)):atual;
+  const ref=salRef(j);
+  const ativo=novoSal!=null||salarioExplicito(pid);
+  const ratio=ativo&&ref>0?sal/ref:1;
+  const r=Math.max(0,Math.min(3,ratio));
+  let fSair,fRet;
+  if(r>=1){
+    fSair=1/(1+(r-1)*0.9);
+    fRet=1/(1+(r-1)*1.1);
+  }else{
+    const falta=1-r;
+    const sens=j.i<=23?2.2:j.i<=29?1.7:j.i<=33?1.2:0.9;
+    fSair=1+falta*sens;
+    fRet=1+falta*(j.i>=36?2.8:2.2);
+  }
+  const pSair=Math.min(0.85,0.05*fSair);
+  const pRet=j.i>=34?Math.min(0.9,(0.20+Math.max(0,j.i-34)*0.06)*fRet):0;
+  return {j,atual,sal,ref,ratio,ativo,pSair,pRet};
+}
+function aceiteSalario(pid,novo){
+  const e=estadoJogador(pid,novo);if(!e)return {ch:100,ok:true};
+  if(e.sal>=e.atual||e.atual<=0)return {ch:100,ok:true};
+  const alvoRatio=Math.min(1,e.sal/e.ref);
+  const corte=1-e.sal/e.atual;
+  let ch=100*(0.25+0.75*alvoRatio)*(1-0.25*corte);
+  if(e.j.i>=34)ch*=0.8;else if(e.j.i<=23)ch*=1.05;
+  ch=Math.max(5,Math.min(100,Math.round(ch)));
+  const roll=h01('sl'+pid+'|'+janelaInfo().idx+'|'+e.atual+'|'+e.sal)*100;
+  return {ch,ok:roll<ch};
+}
 const dataBR=ms=>new Date(ms).toLocaleDateString('pt-BR');
 function statusSal(c,m){
   const prazo=S.cobr.meses?.[m]?.prazoMs||0,pg=c.pagos?.[pkey(m)];
@@ -344,9 +394,9 @@ const exigeTroca=cid=>{const c=S.clubes[cid];return !!c&&!c.dono&&cid!=='livres'
 // jogador que pede para sair: veteranos (34+) podem se aposentar; demais, "novos ares"
 function querSair(pid){
   const c=eff(pid);if(c==='livres'||c==='aposentados'||S.ov[pid]?.origemId)return null;
-  const j=BJ.get(+pid),idx=janelaInfo().idx;
-  if(j.i>=34&&h01('ap'+pid+'|'+idx)<0.2)return 'aposentar';
-  return h01('qs'+pid+'|'+idx)<0.05?'novos ares':null;
+  const j=BJ.get(+pid),idx=janelaInfo().idx,e=estadoJogador(pid);
+  if(j.i>=34&&h01('ap'+pid+'|'+idx)<e.pRet)return 'aposentar';
+  return h01('qs'+pid+'|'+idx)<e.pSair?'novos ares':null;
 }
 const tagSair=pid=>{const q=querSair(pid);return q==='aposentar'?' · 🧓 quer se aposentar':q?' · 🚪 pede para sair':'';};
 // preço que o clube sem dono pede: clube grande é mais exigente; vendendo para clube do mesmo nível ou maior, é menos
@@ -588,12 +638,17 @@ async function executar(p,propRef){
     if(saldo<p.valor)throw new Error('Saldo insuficiente.');
     tx.update(refB,{saldo:saldo-p.valor});
     if(refS)tx.update(refS,{saldo:(sS.data().saldo||0)+p.valor});
+    const sd=sJ.exists()?sJ.data():{};
     if(p.tipo==='emprestimo'){
-      tx.set(refJ,{clubeId:p.paraId,origemId:p.deId,emprestimoId:eRef.id});
+      tx.set(refJ,{clubeId:p.paraId,origemId:p.deId,emprestimoId:eRef.id,...(sd.salario!=null?{salario:sd.salario}:{})});
       tx.set(eRef,{jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,taxa:p.valor,duracao:p.duracao,idxInicio:J.idx,opcao:p.opcao||null,status:'ativo',criadoMs:Date.now()});
     }else{
-      tx.set(refJ,{clubeId:p.paraId});
-      if(refT)tx.set(refT,{clubeId:p.deId});
+      const sal=p.salario!=null?Math.round(p.salario):(sd.salario!=null?sd.salario:null);
+      tx.set(refJ,{clubeId:p.paraId,...(sal!=null?{salario:sal}:{})});
+      if(refT){
+        const td=sT.exists()?sT.data():{};
+        tx.set(refT,{clubeId:p.deId,...(td.salario!=null?{salario:td.salario}:{})});
+      }
     }
     tx.set(tRef,{tipo:p.tipo,jogadorId:p.jogadorId,jogadorNome:p.jogadorNome,deId:p.deId,paraId:p.paraId,valor:p.valor,trocaId:p.trocaId||null,trocaNome:p.trocaNome||null,salario:p.salario??null,deDono:S.clubes[p.deId]?.dono||null,paraDono:S.clubes[p.paraId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
     tx.set(propRef,{...p,status:'aceita',transfId:tRef.id,fechadoMs:Date.now()},{merge:true});
@@ -857,7 +912,7 @@ A.venderOk=async({id})=>{
 
 /* ============ Propostas ============ */
 function cardProp(p,x){
-  const st=propStatus(p),eDono=clubeMeu(p.deId),eComp=clubeMeu(p.paraId);
+  const st=propStatus(p),eDono=clubeMeu(p.deId),eComp=clubeMeu(p.paraId),j=BJ.get(+p.jogadorId);
   let ac='';
   const venda=p.origem==='venda';
   if(venda&&st==='enviada'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar</button>${p.bot?`<button class="sec" data-act="negociar" data-id="${p.id}">Negociar</button>`:''}<button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
@@ -867,7 +922,7 @@ function cardProp(p,x){
   else if(st==='contraproposta'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar troca</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
   else if(st==='contraproposta'&&eDono)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
   const emp=p.tipo==='emprestimo';
-  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span>${x===true?`<button class="sec" data-act="ocultarProp" data-id="${p.id}" title="Remover do meu histórico" style="padding:2px 9px">✕</button>`:''}</div>`;
+  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${j?`<span class="tag">${esc(j.p)}</span> OVR <b>${j.o}</b> · `:''}${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span>${x===true?`<button class="sec" data-act="ocultarProp" data-id="${p.id}" title="Remover do meu histórico" style="padding:2px 9px">✕</button>`:''}</div>`;
 }
 function vPropostas(){
   const av=avisos();
@@ -945,7 +1000,15 @@ function vClubes(){
   ${(S.premios||[]).some(x=>x.clubeId===sel)?`<div class="sec-t">Verbas recebidas</div><div class="card">${S.premios.filter(x=>x.clubeId===sel).slice(0,6).map(x=>`<div class="row"><div class="pl"><b>${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div></div>`).join('')}</div>`:''}
   ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
   ${blocoSalarios(sel)}
-  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>`<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${clubeMeu(sel)&&J.aberta&&!S.ov[p.id]?.origemId?`<button class="sec" data-act="vender" data-id="${p.id}">Vender</button>`:''}${querSair(p.id)==='aposentar'&&clubeMeu(sel)?`<button class="bad" data-act="aposentar" data-id="${p.id}">Aposentar</button>`:''}${S.pessoa==='neno'?`<button class="sec" data-act="salario" data-id="${p.id}">Salário</button>`:''}</div></div>`).join('')}</div>`;
+  <div class="sec-t">Elenco</div><div class="card">${el.map(p=>{
+    const sal=salarioDe(p.id);
+    const acts=[
+      clubeMeu(sel)&&J.aberta&&!S.ov[p.id]?.origemId?`<button class="sec" data-act="vender" data-id="${p.id}">Vender</button>`:'',
+      querSair(p.id)==='aposentar'&&clubeMeu(sel)?`<button class="bad" data-act="aposentar" data-id="${p.id}">Aposentar</button>`:'',
+      clubeMeu(sel)||S.pessoa==='neno'?`<button class="sec" data-act="salario" data-id="${p.id}">Salário</button>`:''
+    ].filter(Boolean).join('');
+    return `<div class="row" style="align-items:flex-start"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos${tagSair(p.id)}${S.ov[p.id]?.origemId?' · emprestado de '+esc(cn(S.ov[p.id].origemId)):''}</small><small class="pvals"><span>Valor</span> <b>${fmt(p.v)}</b></small><small class="pvals"><span>Salário</span> <b>${sal?fmt(sal)+'/mês':'—'}</b></small></div><div class="r"><span class="ovr">${p.o}</span>${acts?`<div class="acts pacts" style="margin-top:0">${acts}</div>`:''}</div></div>`;
+  }).join('')}</div>`;
 }
 A.devolver=async({id})=>{
   const e=S.emps.find(x=>x.id===id),J=janelaInfo();
@@ -954,7 +1017,7 @@ A.devolver=async({id})=>{
     const sE=await tx.get(refE),sJ=await tx.get(refJ);
     if(sE.data().status!=='ativo')throw new Error('Empréstimo já encerrado.');
     if(!sJ.exists()||sJ.data().clubeId!==e.paraId)throw new Error('O jogador não está mais nesse clube.');
-    tx.set(refJ,{clubeId:e.deId});
+    tx.set(refJ,{clubeId:e.deId,...(sJ.data().salario!=null?{salario:sJ.data().salario}:{})});
     tx.update(refE,{status:'encerrado',encerradoMs:Date.now()});
     tx.set(tRef,{tipo:'devolucao',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.paraId,paraId:e.deId,valor:0,trocaId:null,trocaNome:null,deDono:S.clubes[e.paraId]?.dono||null,paraDono:S.clubes[e.deId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
   });
@@ -972,7 +1035,7 @@ A.opcao=async({id})=>{
     if((sB.data().saldo||0)<e.opcao)throw new Error('Saldo insuficiente.');
     tx.update(refB,{saldo:sB.data().saldo-e.opcao});
     tx.update(refS,{saldo:(sS.data().saldo||0)+e.opcao});
-    tx.set(refJ,{clubeId:e.paraId});
+    tx.set(refJ,{clubeId:e.paraId,...(sJ.data().salario!=null?{salario:sJ.data().salario}:{})});
     tx.update(refE,{status:'comprado',encerradoMs:Date.now()});
     tx.set(tRef,{tipo:'compra',jogadorId:e.jogadorId,jogadorNome:e.jogadorNome,deId:e.deId,paraId:e.paraId,valor:e.opcao,trocaId:null,trocaNome:null,deDono:S.clubes[e.deId]?.dono||null,paraDono:S.clubes[e.paraId]?.dono||null,janelaId:J.id,aplicada:false,criadoMs:Date.now(),por:S.pessoa});
   });
@@ -1194,9 +1257,9 @@ async function desfazerTransf(t){
   const refTr=doc(db,'transferencias',t.id);
   if(t.tipo==='aposentadoria'){
     await runTransaction(db,async tx=>{
-      const sTr=await tx.get(refTr);
+      const sTr=await tx.get(refTr),sJ=await tx.get(refJ);
       if(sTr.data().desfeita||sTr.data().aplicada)throw new Error('Essa transferência já foi aplicada ou desfeita.');
-      tx.set(refJ,{clubeId:t.deId});
+      tx.set(refJ,{clubeId:t.deId,...(sJ.exists()&&sJ.data().salario!=null?{salario:sJ.data().salario}:{})});
       tx.update(refTr,{desfeita:true,desfeitaMs:Date.now()});
     });
     return;
@@ -1220,8 +1283,8 @@ async function desfazerTransf(t){
     const eId=sJ.exists()?sJ.data().emprestimoId:null;
     tx.update(refB,{saldo:(sB.data().saldo||0)+(t.valor||0)});
     if(refS)tx.update(refS,{saldo:(sS.data().saldo||0)-(t.valor||0)});
-    tx.set(refJ,{clubeId:t.deId});
-    if(refT)tx.set(refT,{clubeId:t.paraId});
+    tx.set(refJ,{clubeId:t.deId,...(sJ.exists()&&sJ.data().salario!=null?{salario:sJ.data().salario}:{})});
+    if(refT)tx.set(refT,{clubeId:t.paraId,...(sT.exists()&&sT.data().salario!=null?{salario:sT.data().salario}:{})});
     if(eId)tx.update(doc(db,'emprestimos',eId),{status:'cancelado',encerradoMs:Date.now()});
     tx.update(refTr,{desfeita:true,desfeitaMs:Date.now()});
   });
@@ -1316,12 +1379,48 @@ A.restaurarTudo=async()=>{
   for(const k in _gerou)delete _gerou[k];
   toast('Tudo restaurado do zero. Donos mantidos.');
 };
-A.salario=async({id})=>{
-  const p=BJ.get(+id);
-  const v=prompt('Salário mensal de '+p.n+' (ex.: 50K; 0 = sem salário):',fm(salarioDe(p.id)));
-  if(v===null)return;
-  const n=parseMoney(v);if(!/\d/.test(v))throw new Error('Valor inválido.');
-  await setDoc(doc(db,'config','salarios'),{['j'+p.id]:Math.round(n)},{merge:true});
+A.salario=({id})=>{
+  const pid=+id,p=BJ.get(pid);if(!p)throw new Error('Jogador não encontrado.');
+  const c=eff(pid);
+  if(!(clubeMeu(c)||S.pessoa==='neno'))throw new Error('Só o dono do clube altera o salário dos próprios jogadores.');
+  const atual=salarioDe(pid),ref=salRef(p);
+  modal(`<h3>Salário de ${esc(p.n)}</h3><small>${p.p} · ${p.i} anos · overall ${p.o} · valor ${fmt(p.v)} · ${esc(cn(c))}</small>
+    <label>Salário mensal (€) · atual ${atual?fmt(atual)+'/mês':'sem salário'}</label><input id="sal-novo" data-money inputmode="text" autocomplete="off" value="${atual?fm(atual):''}" placeholder="${fm(ref)}">
+    <div id="sal-info"></div>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="salarioOk" data-id="${pid}" style="flex:1">Salvar</button></div>`);
+  const info=()=>{
+    const w=$('#sal-info');if(!w)return;
+    const raw=($('#sal-novo')?.value||'').trim();
+    if(!raw){w.innerHTML=`<small>Referência do jogador: <b>${fmt(ref)}/mês</b>. Salário atual: <b>${atual?fmt(atual)+'/mês':'sem salário'}</b>.</small>`;return;}
+    const nv=Math.round(parseMoney(raw));
+    const es=nv===atual?estadoJogador(pid):estadoJogador(pid,nv);
+    const agora=estadoJogador(pid);
+    const ace=aceiteSalario(pid,nv);
+    const partes=[];
+    if(nv<atual)partes.push(`<div><b>Aceitação do jogador:</b> ${ace.ch}%${ace.ok?'':' <span style="color:var(--bad)">— recusa</span>'}</div>`);
+    else if(nv>atual)partes.push('<div><b>Aceitação do jogador:</b> 100%</div>');
+    partes.push(`<div class="mut">Risco de pedir para sair nesta janela: <b>${Math.round(es.pSair*100)}%</b> (hoje ${Math.round(agora.pSair*100)}%)${p.i>=34?` · risco de se aposentar: <b>${Math.round(es.pRet*100)}%</b> (hoje ${Math.round(agora.pRet*100)}%)`:''}</div>`);
+    const sit=!es.ativo?'neutra (sem salário definido)':es.ratio>=1.5?'alta':es.ratio>=1?'boa':es.ratio>=0.75?'média':es.ratio>=0.5?'baixa':'muito baixa';
+    partes.push(`<div class="mut">Referência: ${fmt(ref)}/mês · salário/referência: <b>${es.ratio.toFixed(2).replace('.',',')}×</b> · situação: <b>${sit}</b></div>`);
+    w.innerHTML=partes.join('');
+  };
+  $('#sal-novo').addEventListener('input',info);info();
+};
+A.salarioOk=async({id})=>{
+  const pid=+id,p=BJ.get(pid);if(!p)throw new Error('Jogador não encontrado.');
+  const c=eff(pid);
+  if(!(clubeMeu(c)||S.pessoa==='neno'))throw new Error('Só o dono do clube altera o salário dos próprios jogadores.');
+  const raw=($('#sal-novo')?.value||'').trim();
+  if(!/\d/.test(raw))throw new Error('Informe o salário (ex.: 50K; 0 = sem salário).');
+  const nv=Math.max(0,Math.round(parseMoney(raw)));
+  const atual=salarioDe(pid);
+  if(nv===atual){fechar();toast('O salário já é esse.');return;}
+  if(nv<atual){
+    const ace=aceiteSalario(pid,nv);
+    if(!ace.ok)throw new Error(`${p.n} recusou ${fmt(nv)}/mês (aceitação ${ace.ch}%). O salário atual foi mantido.`);
+  }
+  await setDoc(doc(db,'jogadores',String(pid)),{salario:nv},{merge:true});
+  fechar();toast(`Salário de ${p.n}: ${fmt(nv)}/mês.`);
 };
 A.cobrar=async({mes})=>{
   const atual=S.cobr.meses?.[mes]?.prazoMs;
