@@ -105,11 +105,28 @@ label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 .frow input{flex:1;min-width:0}
 .frow input[data-fase-val]{max-width:112px}
 .frow button{flex-shrink:0;padding:8px 11px}
+.overlay.top{z-index:25}
+.attrlink{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 7px;background:none;border:0;border-radius:0;padding:0;margin-top:3px;color:var(--tx);font-size:11.5px;font-weight:600;line-height:1.35;text-align:left}
+.attrlink .ah{white-space:nowrap}
+.attrlink .ah i{font-style:normal;font-weight:500;font-size:10px;letter-spacing:.03em;text-transform:uppercase;color:var(--mut);margin-right:2px}
+.attrlink .am{color:var(--ac2);font-weight:600;white-space:nowrap}
+.attrlink:active{opacity:.7}
+.pf-attrs{margin:2px 0 0}
+.ficha .fg{margin-top:12px}
+.ficha .fg h4{margin:0 0 5px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);font-weight:600}
+.ficha .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px}
+.ficha .fst{background:var(--card2);border:1px solid var(--bd);border-radius:8px;padding:5px 7px;min-width:0}
+.ficha .fl{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.ficha .fl span{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ficha .fl b{font-size:12.5px}
+.ficha .fbar{height:4px;border-radius:3px;background:#2b303c;margin-top:4px;overflow:hidden}
+.ficha .fbar i{display:block;height:100%}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="modal"></div>
+<div id="modal2"></div>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,updatePassword,EmailAuthProvider,reauthenticateWithCredential} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -137,7 +154,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.10';
+const VERSAO='3.10.1';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,janelaIni:null,janelaFim:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -178,6 +195,8 @@ function buildRoster(){ROST={};if(!S.base)return;for(const p of S.base.jogadores
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),4000);}
 function modal(html){$('#modal').innerHTML=`<div class="overlay"><div class="sheet">${html}</div></div>`;}
 function fechar(){$('#modal').innerHTML='';}
+function modal2(html){$('#modal2').innerHTML=`<div class="overlay top"><div class="sheet">${html}</div></div>`;}
+function fecharFicha(){$('#modal2').innerHTML='';}
 
 /* ============ Janela ============ */
 const isoDia=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -797,6 +816,49 @@ function renderMain(){
   v();
 }
 
+/* ============ Atributos dos jogadores ============ */
+// mesma ordem do campo "at" gerado por ferramentas/gerar_dados.py
+const AT_LABELS=['Ataque','Defesa','Equilíbrio','Resistência','Velocidade','Aceleração','Reação','Agilidade','Precisão de drible','Velocidade de drible','Passe curto','Vel. passe curto','Passe longo','Vel. passe longo','Finalização','Força do chute','Técnica de chute','Falta','Curva','Cabeceio','Salto','Técnica','Agressividade','Mentalidade','Goleiro','Trabalho em equipe'];
+const AT_GRUPOS=[
+  ['Ataque',[0,14,15,16,19]],
+  ['Passe',[10,11,12,13,25]],
+  ['Drible e técnica',[8,9,21,7,18,17]],
+  ['Físico',[4,5,3,2,20]],
+  ['Defesa e mental',[1,6,22,23]],
+  ['Goleiro',[24]]
+];
+const AT_RESUMO={
+  GOL:[[24,'GOL'],[6,'REA'],[20,'SAL']],
+  ZAG:[[1,'DEF'],[19,'CAB'],[2,'EQU']],
+  LAT:[[1,'DEF'],[4,'VEL'],[10,'PAS']],
+  VOL:[[1,'DEF'],[3,'RES'],[10,'PAS']],
+  MEI:[[10,'PAS'],[8,'DRI'],[21,'TEC']],
+  MAT:[[4,'VEL'],[10,'PAS'],[8,'DRI']],
+  PON:[[4,'VEL'],[8,'DRI'],[10,'PAS']],
+  SA:[[4,'VEL'],[14,'FIN'],[8,'DRI']],
+  CA:[[14,'FIN'],[15,'FOR'],[19,'CAB']]
+};
+const attrCor=v=>v>=85?'#3fb950':v>=75?'#4aa3ff':v>=60?'#e0a030':'#8d95a8';
+function resumoAttrs(p){
+  if(!Array.isArray(p.at)||p.at.length<26)return '';
+  const ks=AT_RESUMO[p.p]||AT_RESUMO.MEI;
+  return `<button class="attrlink" data-act="ficha" data-id="${p.id}" title="Ver todos os atributos">${ks.map(([i,l])=>`<span class="ah"><i>${l}</i>${p.at[i]}</span>`).join('')}<span class="am">Ver ficha ›</span></button>`;
+}
+function fichaHTML(p){
+  const a=Array.isArray(p.at)?p.at:null,c=eff(p.id),sal=salarioDe(p.id);
+  const meta=`${escudo(c)}${esc(cn(c))} · ${p.p} · ${p.i} anos · Overall <b>${p.o}</b> · ${fmt(p.v)}${sal?` · salário ${fmt(sal)}/mês`:''}`;
+  if(!a||a.length<26)return `<h3>${esc(p.n)}</h3><small>${meta}</small><div class="empty">Atributos não disponíveis para este jogador.</div><div class="acts"><button class="sec" data-act="fecharFicha" style="flex:1">Fechar</button></div>`;
+  let gs=AT_GRUPOS.filter(([nm,idxs])=>nm!=='Goleiro'||p.p==='GOL'||a[24]>=40);
+  if(p.p==='GOL'){const g=gs.find(x=>x[0]==='Goleiro');if(g){gs=gs.filter(x=>x!==g);gs.unshift(g);}}
+  const grupos=gs.map(([nm,idxs])=>`<div class="fg"><h4>${nm}</h4><div class="fgrid">${idxs.map(i=>{const v=a[i];return `<div class="fst"><div class="fl"><span>${AT_LABELS[i]}</span><b>${v}</b></div><div class="fbar"><i style="width:${Math.max(0,Math.min(100,v))}%;background:${attrCor(v)}"></i></div></div>`;}).join('')}</div></div>`).join('');
+  return `<h3>${esc(p.n)}</h3><small>${meta}</small><div class="ficha">${grupos}</div><div class="acts"><button class="sec" data-act="fecharFicha" style="flex:1">Fechar</button></div>`;
+}
+A.ficha=({id})=>{
+  const p=BJ.get(+id);if(!p)throw new Error('Jogador não encontrado.');
+  modal2(fichaHTML(p));
+};
+A.fecharFicha=()=>fecharFicha();
+
 /* ============ Mercado ============ */
 function clubeOpts(liga,f){
   const cl=Object.values(S.clubes).filter(c=>!liga||BC[c.id]?.liga===liga).sort((a,b)=>a.nome.localeCompare(b.nome));
@@ -838,7 +900,7 @@ function renderLista(){
     else if(!J.aberta)btn='<button disabled>Janela fechada</button>';
     else if(!meus.length)btn='<button disabled>Sem clube</button>';
     else btn=`<button data-act="prop" data-id="${p.id}">Proposta</button>`;
-    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${escudo(c)}${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}</small></div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${meus.length?`<button class="sec" data-act="desejar" data-id="${p.id}" title="Lista de desejos">${des.has(p.id)?'★':'☆'}</button>`:''}${btn}</div></div>`;
+    return `<div class="row"><div class="pl"><b>${esc(p.n)}</b><small>${p.p} · ${p.i} anos · ${escudo(c)}${esc(cn(c))}${esc(abr(S.clubes[c]?.dono))}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}${tagSair(p.id)}</small>${resumoAttrs(p)}</div><div class="r"><span class="ovr">${p.o}</span><small>${fmt(p.v)}</small>${meus.length?`<button class="sec" data-act="desejar" data-id="${p.id}" title="Lista de desejos">${des.has(p.id)?'★':'☆'}</button>`:''}${btn}</div></div>`;
   }).join('')||'<div class="empty">Nenhum jogador encontrado.</div>'}</div>${tot>L.length?`<button class="sec" data-act="mais" style="width:100%">Mostrar mais (${tot-L.length})</button>`:''}`;
 }
 A.mais=()=>{S.f.pag++;renderLista();};
@@ -848,7 +910,7 @@ A.prop=({id})=>{
   if(!meus.length)throw new Error('Você não controla nenhum clube.');
   const dono=S.clubes[c]?.dono,ia=c!=='livres'&&!dono,mult=ia?S.cfg.multiplicadorIA:1;
   const min=ia?precoIA(p,c,'compra',meus[0].id):Math.round(p.v*mult);
-  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?' · o clube avalia a oferta e pode fazer contraproposta':''}${ia&&exigeTroca(c)?' · exige jogador em troca nesta janela':''}${tagSair(p.id)}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small>
+  modal(`<h3>Proposta por ${esc(p.n)}</h3><small>${esc(cn(c))} · ${p.p} · overall ${p.o} · valor ${fmt(p.v)}${ia?' · o clube avalia a oferta e pode fazer contraproposta':''}${ia&&exigeTroca(c)?' · exige jogador em troca nesta janela':''}${tagSair(p.id)}${salarioDe(p.id)?' · salário '+fmt(salarioDe(p.id))+'/mês':''}</small><div class="pf-attrs">${resumoAttrs(p)}</div>
     <label>Seu clube</label><select id="pf-clube">${meus.map(m=>`<option value="${m.id}">${esc(m.nome)} (${fmt(m.saldo||0)} · elenco ${(ROST[m.id]||[]).length}/${S.cfg.elencoMax})</option>`).join('')}</select>
     <label>Tipo</label><select id="pf-tipo">${c==='livres'?'<option value="compra">Contratação</option>':'<option value="compra">Compra</option><option value="emprestimo">Empréstimo</option>'}</select>
     <label>Valor (€)</label><input id="pf-val" data-money inputmode="text" autocomplete="off" value="${fm(min)}" ${c==='livres'?'readonly':''}>
@@ -1060,7 +1122,7 @@ function cardProp(p,x){
   else if(st==='contraproposta'&&eComp)ac=`<button class="ok" data-act="pAceitar" data-id="${p.id}">Aceitar troca</button><button class="bad" data-act="pRecusar" data-id="${p.id}">Recusar</button>`;
   else if(st==='contraproposta'&&eDono)ac=`<button class="sec" data-act="pCancelar" data-id="${p.id}">Cancelar</button>`;
   const emp=p.tipo==='emprestimo';
-  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${j?`<span class="tag">${esc(j.p)}</span> OVR <b>${j.o}</b> · `:''}${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span>${x===true?`<button class="sec" data-act="ocultarProp" data-id="${p.id}" title="Remover do meu histórico" style="padding:2px 9px">✕</button>`:''}</div>`;
+  return `<div class="row" style="align-items:flex-start"><div class="pl" style="white-space:normal"><b style="white-space:normal">${emp?'Empréstimo':venda?(p.bot?'Oferta de '+esc(cn(p.deId)):'Oferta de venda'):'Compra'}: ${esc(p.jogadorNome)}</b><small>${j?`<span class="tag">${esc(j.p)}</span> OVR <b>${j.o}</b> · `:''}${esc(cn(p.paraId))} ← ${esc(cn(p.deId))} · ${fmt(p.valor)}${p.salario?' · salário '+fmt(p.salario)+'/mês':''}${p.trocaNome?` + ${esc(p.trocaNome)} (troca)`:''}${emp?` · ${p.duracao} janela(s)${p.opcao?' · opção '+fmt(p.opcao):''}`:''} · ${dt(p.criadoMs)}</small>${j?resumoAttrs(j):''}${ac?`<div class="acts">${ac}</div>`:''}</div><span class="tag ${st}">${st}</span>${x===true?`<button class="sec" data-act="ocultarProp" data-id="${p.id}" title="Remover do meu histórico" style="padding:2px 9px">✕</button>`:''}</div>`;
 }
 function vPropostas(){
   const av=avisos();
@@ -1830,7 +1892,7 @@ A.premioDesfazer=async({id})=>{
 
 /* ============ Eventos ============ */
 document.addEventListener('click',async e=>{
-  if(e.target.classList?.contains('overlay'))return fechar();
+  if(e.target.classList?.contains('overlay')){if(e.target.closest('#modal2'))return fecharFicha();return fechar();}
   const el=e.target.closest('[data-act]');if(!el)return;
   const fn=A[el.dataset.act];if(!fn)return;
   try{await fn(el.dataset,el);}catch(err){toast(err.message||String(err));console.error(err);}
