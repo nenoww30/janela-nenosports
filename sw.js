@@ -1,6 +1,6 @@
 /* Janela de Transferências PES 6 — service worker (PWA)
    Rede primeiro para o site continuar sempre atualizado; cache só como reserva (offline). */
-const CACHE = 'janela-pes6-v3.10.1';
+const CACHE = 'janela-pes6-v3.10.2';
 const SCOPE = new URL('./', self.location.href).href;
 const INDEX = new URL('index.html', SCOPE).href;
 const CORE = [

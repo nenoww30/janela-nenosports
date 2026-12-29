@@ -121,6 +121,26 @@ label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}
 .ficha .fl b{font-size:12.5px}
 .ficha .fbar{height:4px;border-radius:3px;background:#2b303c;margin-top:4px;overflow:hidden}
 .ficha .fbar i{display:block;height:100%}
+.pat-logo{position:relative;flex-shrink:0;width:62px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid var(--bd)}
+.pat-logo img{max-width:54px;max-height:26px;object-fit:contain;display:block}
+.pat-logo .pat-badge{display:none;align-items:center;justify-content:center;width:100%;height:100%;font-weight:800;font-size:10.5px;letter-spacing:.04em}
+.pat-logo.vazio{display:flex;background:var(--card2);color:var(--mut);font-weight:700}
+.pat-head{display:flex;align-items:center;gap:10px}
+.pat-head .pl{flex:1;min-width:0}
+.pat-head .pl b{overflow-wrap:anywhere}
+.pat-head .pl small{display:block}
+.pat-head>button{flex-shrink:0;padding:6px 9px;font-size:12.5px}
+.pat-oferta{padding:10px 0;border-bottom:1px solid var(--bd)}
+.pat-oferta:last-child{border-bottom:0}
+.pat-cond{margin-top:6px;font-size:13px;line-height:1.45}
+.selo{display:inline-block;border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:var(--card2);color:var(--mut);vertical-align:1px}
+.selo.master{background:#3a2c08;color:#ffd76a;border:1px solid #7a5c12}
+.selo.comum{background:#1b2838;color:#9cc7ff;border:1px solid #2f4a78}
+.tag.p18{background:#262b36;color:#b9c0cf;font-weight:700;font-size:11px;border:1px solid var(--bd)}
+.pat-ul{margin:6px 0 0;padding-left:18px}
+.pat-ul li{margin:2px 0}
+.pat-bonus .crow:last-child{border-bottom:0}
+.pat-bonus .crow{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -154,7 +174,7 @@ const PESSOAS={
 const porEmail=e=>Object.keys(PESSOAS).find(k=>PESSOAS[k].email===e);
 const abr=d=>d&&PESSOAS[d]?' ('+PESSOAS[d].abr+')':'';
 const donoDe=(t,l)=>{const k=l==='de'?'deDono':'paraDono';return k in t?t[k]:(S.clubes[l==='de'?t.deId:t.paraId]?.dono||null);};
-const VERSAO='3.10.1';
+const VERSAO='3.10.2';
 const MESES=[1,3,5,7,9,11], DUR=10;
 const DEF={forcar:null,janelaExtraId:null,janelaIni:null,janelaFim:null,fatorVendaIA:0.85,limiteCompras:5,limiteVendas:5,elencoMin:18,elencoMax:32,multiplicadorIA:1.3,rendaFixa:5000000,validadeDias:3};
 const TABS=[['mercado','Mercado'],['propostas','Propostas'],['clubes','Clubes'],['feed','Feed'],['admin','Admin']];
@@ -273,6 +293,8 @@ function avisos(){
       const st=statusSal(c,m);
       if(st==='pendente'||st==='atrasado')out.push({k:'emp',t:`Salários de ${c.nome} (${mesTxt(m)}): ${st==='atrasado'?'ATRASADO':'pagar até '+dataBR(S.cobr.meses[m].prazoMs)}`});
     }
+    const Jp=janelaInfo(),atp=patAtivo(c,Jp);
+    for(const o of patPendentes(c))if(!atp||(o.renovacao&&atp.marcaId===o.marcaId))out.push({k:'emp',t:`Proposta de patrocínio de ${o.marca} (${PAT_TIPO[o.tipo]||''}) para ${c.nome}`});
   }
   if(S.base&&janelaInfo().aberta){
     let k=0;
@@ -1197,6 +1219,7 @@ function vClubes(){
   $('#main').innerHTML=`${meus.length>1?`<div class="acts" style="margin:0 0 8px">${meus.map(x=>`<button class="sec ${x.id===sel?'on':''}" data-act="pickClube" data-id="${x.id}" data-dest="verClube">${esc(x.nome)}</button>`).join('')}</div>`:''}
   <button class="pick" data-act="clubePicker" data-dest="verClube">${escudo(c.id)}<span class="pl"><b>${esc(c.nome)}</b><small>${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</small></span><span class="mut">trocar ▾</span></button>
   <div class="card"><h3>${escudo(c.id)}${esc(c.nome)}</h3><div class="mut">${c.dono?'Dono: '+PESSOAS[c.dono].nome:'Sem dono (mercado aberto)'}</div><div class="money">${fmt(c.saldo||0)}</div>${!c.dono&&exigeTroca(c.id)?'<div class="mut">Nesta janela só negocia com jogador em troca.</div>':''}${c.dono&&banInfo(c.dono)?'<div class="mut">⛔ Transferban nesta janela.</div>':''}<small>Elenco: ${el.length}${el.length>=S.cfg.elencoMax?' (cheio)':''} (mín. ${S.cfg.elencoMin}, máx. ${S.cfg.elencoMax}) · Compras na janela: ${comp}/${S.cfg.limiteCompras} · Vendas: ${vend}/${S.cfg.limiteVendas}</small></div>
+  ${blocoPatrocinio(c,J)}
   ${(S.premios||[]).some(x=>x.clubeId===sel)?`<div class="sec-t">Verbas recebidas</div><div class="card">${S.premios.filter(x=>x.clubeId===sel).slice(0,6).map(x=>`<div class="row"><div class="pl"><b>${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div></div>`).join('')}</div>`:''}
   ${emps.length?`<div class="sec-t">Empréstimos ativos</div><div class="card">${emps.map(cardEmp).join('')}</div>`:''}
   ${blocoSalarios(sel)}
@@ -1309,6 +1332,7 @@ function vAdmin(){
   if(S.f.premioFase&&!fasesPremio.some(([k])=>k===S.f.premioFase))S.f.premioFase='';
   const fmtPremio=campPremio?formatoCamp(campPremio):null;
   const faseLbl=fmtPremio==='pontos'?'Posição final':fmtPremio==='mata'?'Fase alcançada':'Fase / posição';
+  const clubesDono=clubes.filter(x=>x.dono),comPat=clubesDono.filter(x=>patAtivo(x,J)).length,pendPat=clubesDono.reduce((s,x)=>s+patPendentes(x).length,0);
   $('#main').innerHTML=`
   <div class="sec-t">Janela</div><div class="card">
     <div>${J.aberta?'🟢 Aberta':'🔒 Fechada'} · modo: <b>${modo}</b></div>
@@ -1366,6 +1390,12 @@ function vAdmin(){
     <button class="ok" data-act="premio" style="width:100%;margin-top:10px">Adicionar verba ao clube</button>
     <small>Ao escolher campeonato e ${faseLbl.toLowerCase()}, o valor já vem preenchido. O saldo do clube recebe a verba na hora.</small>
     ${(S.premios||[]).slice(0,8).map(x=>`<div class="crow"><div class="pl"><b>${esc(cn(x.clubeId))} · ${fmt(x.valor)}</b><small>${esc(S.camps.find(c=>c.id===x.campeonatoId)?.nome||'')}${x.fase?' · '+esc(x.fase):''}${x.descricao?' · '+esc(x.descricao):''} · ${dt(x.em)}</small></div><button class="sec" data-act="premioDesfazer" data-id="${x.id}">Desfazer</button></div>`).join('')}
+    <div id="pr-bonus"></div>
+  </div>
+  <div class="sec-t">Patrocínios</div><div class="card">
+    <div class="mut">${clubesDono.length} clube(s) com dono · ${comPat} com contrato ativo · ${pendPat} proposta(s) pendente(s)</div>
+    <div class="acts"><button class="sec" data-act="patAuto" style="flex:1">Gerar propostas de patrocínio agora</button></div>
+    <small>As propostas automáticas também saem sozinhas durante a janela: 1–2 por clube com dono, no máximo 2 pendentes, valendo 3 dias. Renovação chega perto do fim de contratos de 2+ janelas; cada marca sondada só pode ser sondada de novo depois de 1–2 janelas. Clubes sem dono não têm patrocínio.</small>
   </div>
   <div class="sec-t">Pendentes no OPF (${pend.length})</div><div class="card">
     ${pend.slice(0,30).map(t=>`<div class="row"><div class="pl" style="white-space:normal"><b style="white-space:normal">${ICO[t.tipo]||''} ${esc(t.jogadorNome)}</b><small>${esc(cn(t.deId))} → ${esc(cn(t.paraId))}${t.trocaNome?' · troca: '+esc(t.trocaNome):''}</small></div>${t.tipo!=='devolucao'?`<button class="bad" data-act="desfazer" data-id="${t.id}">Desfazer</button>`:''}</div>`).join('')||'<div class="empty">Nada pendente.</div>'}
@@ -1390,7 +1420,7 @@ function vAdmin(){
     <div id="adm-clubes"></div>
     <div id="adm-mais"></div>
   </div>`;
-  renderAdmSeg();renderAdmClubes();
+  renderAdmSeg();renderAdmClubes();renderPatBonus();
 }
 const num=(id,d)=>{const e=$(id);const v=e.dataset.money!==undefined?parseMoney(e.value):parseFloat(e.value);return Number.isFinite(v)?v:d;};
 A.janela=async({m})=>{
@@ -1845,6 +1875,7 @@ A.verbaCamp=(d,el)=>{
   const c=S.camps.find(x=>x.id===el.value),f=c?formatoCamp(c):null;
   const lbl=$('#pr-fase-lbl');if(lbl)lbl.textContent='2. '+(f==='pontos'?'Posição final':f==='mata'?'Fase alcançada':'Fase / posição');
   $('#pr-fase').innerHTML='<option value="">(livre)</option>'+Object.entries(c?.fases||{}).map(([k,v])=>`<option value="${esc(k)}">${esc(k)} · ${fmt(v)}</option>`).join('');
+  renderPatBonus();
 };
 A.verbaFase=(d,el)=>{
   S.f.premioFase=el.value;
@@ -1861,7 +1892,7 @@ A.pickClube=({id,dest})=>{
   if(dest==='premio'){
     S.f.premioClube=id;fechar();
     const b=$('#pr-clube-btn');
-    if(b){b.innerHTML=`${escudo(c.id)}<span class="pl"><b>${esc(c.nome)}</b><small>${c.dono?esc(PESSOAS[c.dono].nome):'sem dono'} · ${fmt(c.saldo||0)}</small></span><span class="mut">trocar ▾</span>`;return;}
+    if(b){b.innerHTML=`${escudo(c.id)}<span class="pl"><b>${esc(c.nome)}</b><small>${c.dono?esc(PESSOAS[c.dono].nome):'sem dono'} · ${fmt(c.saldo||0)}</small></span><span class="mut">trocar ▾</span>`;renderPatBonus();return;}
     renderMain();return;
   }
   S.f.verClube=id;fechar();renderMain();
@@ -1888,6 +1919,498 @@ A.premioDesfazer=async({id})=>{
   b.delete(doc(db,'premios',id));
   await b.commit();
   toast('Verba desfeita.');
+};
+
+/* ============ Patrocínios (3.10.2) ============ */
+// Catálogo das 52 marcas (id = arquivo em patrocinadores/<id>.png)
+// p: 1 marca top (só master, e só em clube grande/rico); 2 nacional (master em clube grande, comum nos demais); 3 popular (só comum)
+// cond: vitorias = bônus por vitória (repetível); marcos = bônus por metas; ambos = os dois
+// plate: fundo do quadrinho quando o logo é escuro (padrão #222733)
+const PAT=[
+  {id:'adidas',nome:'Adidas',seg:'Material esportivo',p:1,cond:'vitorias',cor:'#2b2b2b',sig:'ADI'},
+  {id:'nike',nome:'Nike',seg:'Material esportivo',p:1,cond:'vitorias',cor:'#f26b1d',sig:'NIK'},
+  {id:'new-balance',nome:'New Balance',seg:'Material esportivo',p:2,cond:'vitorias',cor:'#cf0a2c',sig:'NB'},
+  {id:'puma',nome:'Puma',seg:'Material esportivo',p:1,cond:'vitorias',cor:'#b8b8b8',sig:'PUM'},
+  {id:'penalty',nome:'Penalty',seg:'Material esportivo',p:2,cond:'vitorias',cor:'#0b57a4',sig:'PEN'},
+  {id:'topper',nome:'Topper',seg:'Material esportivo',p:3,cond:'vitorias',cor:'#1e7a3c',sig:'TOP'},
+  {id:'umbro',nome:'Umbro',seg:'Material esportivo',p:2,cond:'vitorias',cor:'#1b3f94',sig:'UMB'},
+  {id:'bet365',nome:'bet365',seg:'Apostas',p:1,cond:'ambos',cor:'#007b3d',sig:'B365',m18:true},
+  {id:'betano',nome:'Betano',seg:'Apostas',p:1,cond:'ambos',cor:'#e63329',sig:'BET',m18:true},
+  {id:'pixbet',nome:'Pixbet',seg:'Apostas',p:2,cond:'ambos',cor:'#0a9e6e',sig:'PIX',m18:true},
+  {id:'sportingbet',nome:'Sportingbet',seg:'Apostas',p:1,cond:'ambos',cor:'#e4002b',sig:'SPB',m18:true},
+  {id:'superbet',nome:'Superbet',seg:'Apostas',p:2,cond:'ambos',cor:'#111111',sig:'SUP',m18:true},
+  {id:'banco-inter',nome:'Banco Inter',seg:'Banco e fintech',p:2,cond:'marcos',cor:'#ff7a00',sig:'INT'},
+  {id:'banco-leste',nome:'Banco Leste',seg:'Banco e fintech',p:3,cond:'marcos',cor:'#2f4bff',sig:'LST'},
+  {id:'banrisul',nome:'Banrisul',seg:'Banco e fintech',p:2,cond:'marcos',cor:'#0a4d9c',sig:'BAN'},
+  {id:'c6bank',nome:'C6 Bank',seg:'Banco e fintech',p:1,cond:'marcos',cor:'#242424',sig:'C6',plate:'#eef0f5'},
+  {id:'itau',nome:'Itaú',seg:'Banco e fintech',p:1,cond:'marcos',cor:'#ec7000',sig:'ITA'},
+  {id:'nubank',nome:'Nubank',seg:'Banco e fintech',p:1,cond:'marcos',cor:'#820ad1',sig:'NU'},
+  {id:'santander',nome:'Santander',seg:'Banco e fintech',p:1,cond:'marcos',cor:'#ec0000',sig:'SAN'},
+  {id:'bayer',nome:'Bayer',seg:'Agro',p:2,cond:'marcos',cor:'#0a8a3c',sig:'BAY'},
+  {id:'jbs',nome:'JBS',seg:'Agro',p:1,cond:'marcos',cor:'#1c3f94',sig:'JBS'},
+  {id:'john-deere',nome:'John Deere',seg:'Agro',p:2,cond:'marcos',cor:'#367c2b',sig:'JD'},
+  {id:'marfrig',nome:'Marfrig',seg:'Agro',p:2,cond:'marcos',cor:'#1a1a1a',sig:'MAR'},
+  {id:'syngenta',nome:'Syngenta',seg:'Agro',p:2,cond:'marcos',cor:'#6b2d8c',sig:'SYN'},
+  {id:'jota-ai',nome:'Jota AI',seg:'Tech e eletrônicos',p:3,cond:'vitorias',cor:'#f5c400',sig:'JOTA'},
+  {id:'samsung',nome:'Samsung',seg:'Tech e eletrônicos',p:1,cond:'ambos',cor:'#1428a0',sig:'SAM'},
+  {id:'tcl',nome:'TCL',seg:'Tech e eletrônicos',p:2,cond:'marcos',cor:'#d0021b',sig:'TCL'},
+  {id:'xiaomi',nome:'Xiaomi',seg:'Tech e eletrônicos',p:1,cond:'ambos',cor:'#ff6900',sig:'MI'},
+  {id:'amazon',nome:'Amazon',seg:'Loja online',p:1,cond:'marcos',cor:'#ff9900',sig:'AMZ'},
+  {id:'magalu',nome:'Magalu',seg:'Loja online',p:2,cond:'marcos',cor:'#0086ff',sig:'MAG'},
+  {id:'mercado-livre',nome:'Mercado Livre',seg:'Loja online',p:1,cond:'marcos',cor:'#ffe600',sig:'MEL'},
+  {id:'shopee',nome:'Shopee',seg:'Loja online',p:2,cond:'marcos',cor:'#ee4d2d',sig:'SHO'},
+  {id:'amazon-prime-video',nome:'Prime Video',seg:'Streaming',p:2,cond:'marcos',cor:'#00a8e1',sig:'PRV'},
+  {id:'disney-plus',nome:'Disney+',seg:'Streaming',p:1,cond:'marcos',cor:'#113ccf',sig:'D+'},
+  {id:'netflix',nome:'Netflix',seg:'Streaming',p:1,cond:'marcos',cor:'#e50914',sig:'NFLX'},
+  {id:'fiat',nome:'Fiat',seg:'Montadora',p:1,cond:'vitorias',cor:'#b3121a',sig:'FIA'},
+  {id:'prime-motors',nome:'Prime Motors',seg:'Montadora',p:3,cond:'vitorias',cor:'#d81f26',sig:'PRM'},
+  {id:'toyota',nome:'Toyota',seg:'Montadora',p:1,cond:'ambos',cor:'#c8102e',sig:'TOY'},
+  {id:'volkswagen',nome:'Volkswagen',seg:'Montadora',p:1,cond:'vitorias',cor:'#0a2f6e',sig:'VW'},
+  {id:'azul',nome:'Azul',seg:'Aérea',p:2,cond:'marcos',cor:'#0a3f8f',sig:'AZU'},
+  {id:'gol',nome:'GOL',seg:'Aérea',p:2,cond:'marcos',cor:'#ff6a00',sig:'GOL'},
+  {id:'latam',nome:'LATAM',seg:'Aérea',p:1,cond:'marcos',cor:'#0b2a6b',sig:'LAT'},
+  {id:'claro',nome:'Claro',seg:'Telecom',p:1,cond:'vitorias',cor:'#d52b1e',sig:'CLA',plate:'#eef0f5'},
+  {id:'tim',nome:'TIM',seg:'Telecom',p:1,cond:'ambos',cor:'#0b3d91',sig:'TIM'},
+  {id:'vivo',nome:'Vivo',seg:'Telecom',p:1,cond:'marcos',cor:'#6a2c91',sig:'VIV'},
+  {id:'coca-cola',nome:'Coca-Cola',seg:'Bebida e energético',p:1,cond:'vitorias',cor:'#e41f26',sig:'COC'},
+  {id:'monster',nome:'Monster',seg:'Bebida e energético',p:2,cond:'vitorias',cor:'#111111',sig:'MON'},
+  {id:'red-bull',nome:'Red Bull',seg:'Bebida e energético',p:1,cond:'ambos',cor:'#12246b',sig:'RBR'},
+  {id:'allianz',nome:'Allianz',seg:'Seguradora',p:1,cond:'marcos',cor:'#003781',sig:'ALL'},
+  {id:'porto',nome:'Porto',seg:'Seguradora',p:2,cond:'marcos',cor:'#f58220',sig:'POR'},
+  {id:'sulamerica',nome:'SulAmérica',seg:'Seguradora',p:2,cond:'marcos',cor:'#ffd100',sig:'SUL'},
+  {id:'pierre',nome:'Pierre',seg:'Alimentação',p:3,cond:'vitorias',cor:'#c2185b',sig:'PIE'}
+];
+const PM=Object.fromEntries(PAT.map(b=>[b.id,b]));
+const PAT_SEGS=[...new Set(PAT.map(b=>b.seg))];
+const PAT_TIPO={master:'MASTER',comum:'COMUM'};
+const PAT_MARCOS={fase:'Avançar de fase',titulo:'Conquistar um título',permanencia:'Não ser rebaixado'};
+// regras dos patrocínios (só bônus; multa = base do contrato + 15% do saldo na rescisão)
+const PAT_CFG={
+  tentativas:2, maxPend:2, validadeDias:3, negociacoes:2, maxDur:5,
+  dur:{master:[2,4],comum:[1,3]},
+  multa:{master:[1500000,3500000],comum:[500000,1200000]},
+  vitoria:{master:[800000,1500000],comum:[500000,1000000]},
+  marcos:{
+    fase:{master:[3500000,6000000],comum:[2000000,3500000]},
+    titulo:{master:[16000000,25000000],comum:[10000000,16000000]},
+    permanencia:{master:[8000000,12000000],comum:[5000000,8000000]}
+  }
+};
+let _patUlt=0;
+let PATF={q:'',seg:'',clube:'',vista:null};
+function hInt(key,a,b,step=1){const lo=Math.ceil(a/step),hi=Math.floor(b/step);return Math.min(hi,lo+Math.floor(h01(key)*(hi-lo+1)))*step;}
+function patCorTx(hex){
+  const h=String(hex||'').replace('#','');
+  if(h.length!==6)return '#fff';
+  const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);
+  return (0.2126*r+0.7152*g+0.0722*b)>150?'#0b0d12':'#fff';
+}
+const patGrande=c=>!!c&&(c.porte===1||(c.saldo||0)>=35000000);
+function patAtivo(c,J=janelaInfo()){const p=c?.patrocinio;return p&&typeof p.ini==='number'&&J.idx>=p.ini&&J.idx<=p.fim?p:null;}
+const patOfertaStatus=o=>o&&o.status==='pendente'&&Date.now()>o.valAteMs?'expirada':(o?.status||'expirada');
+const patPendentes=c=>(c?.patOfertas||[]).filter(o=>patOfertaStatus(o)==='pendente');
+// tipo de proposta que a marca faria ao clube nesta janela (null = marca top não olha clube pequeno)
+function patTipoOferta(c,b,J){
+  if(!patGrande(c))return b.p<=1?null:'comum';
+  if(b.p===1)return 'master';
+  if(b.p===2)return h01('ptp|'+c.id+'|'+b.id+'|'+J.id)<0.55?'master':'comum';
+  return 'comum';
+}
+// chance da busca ativa: avalia porte e saldo do clube; sorteio fixo por clube + marca + janela (sem save-scum)
+function patChanceBusca(c,b,J=janelaInfo()){
+  const tipo=patTipoOferta(c,b,J);
+  if(!tipo)return {tipo:null,ch:0,roll:0,ok:false};
+  const grande=patGrande(c),medio=!grande&&(c.porte===2||(c.saldo||0)>=15000000);
+  let ch;
+  if(tipo==='master'){
+    ch=b.p===1?0.26:0.44;
+    if(c.porte===1)ch+=0.18;
+    ch+=Math.min(0.14,(c.saldo||0)/700000000);
+  }else{
+    ch=b.p===2?0.40:0.64;
+    if(!grande&&!medio)ch+=0.12; // clube pequeno tem mais chance com marca comum
+    if(grande)ch+=0.14;
+    if((c.saldo||0)<8000000)ch-=0.08;
+  }
+  ch+=h01('pc|'+c.id+'|'+b.id)*0.16-0.08;
+  ch=Math.max(0.04,Math.min(0.9,ch));
+  const roll=h01('ps|'+c.id+'|'+b.id+'|'+J.id);
+  return {tipo,ch:Math.round(ch*100),roll,ok:roll<ch};
+}
+// condições e valores da proposta: sorteados por clube + marca + janela + tipo + origem (fixos depois de gerados)
+function patGerarOferta(c,b,tipo,J,extra){
+  const seed='po|'+c.id+'|'+b.id+'|'+J.id+'|'+tipo+'|'+extra;
+  const dur=hInt(seed+'|du',PAT_CFG.dur[tipo][0],PAT_CFG.dur[tipo][1]);
+  const multaBase=hInt(seed+'|mu',PAT_CFG.multa[tipo][0],PAT_CFG.multa[tipo][1],50000);
+  const vitoria=(b.cond==='vitorias'||b.cond==='ambos')?hInt(seed+'|vi',PAT_CFG.vitoria[tipo][0],PAT_CFG.vitoria[tipo][1],50000):null;
+  let marcos=[];
+  if(b.cond==='marcos'||b.cond==='ambos'){
+    const h=h01(seed+'|mc');
+    let ks=h<0.4?['fase','titulo']:h<0.75?['fase','permanencia']:['titulo','permanencia'];
+    if(tipo==='master'||h01(seed+'|m3')<0.35){const falta=['fase','titulo','permanencia'].find(k=>!ks.includes(k));if(falta)ks=ks.concat(falta);}
+    marcos=ks.map(k=>({k,v:hInt(seed+'|m|'+k,PAT_CFG.marcos[k][tipo][0],PAT_CFG.marcos[k][tipo][1],k==='titulo'?500000:250000)}));
+  }
+  return {marcaId:b.id,marca:b.nome,seg:b.seg,tipo,dur,multaBase,vitoria,marcos};
+}
+const patFimMs=J=>J.fim?parseDia(J.fim).getTime()+86399999:(J.iniMs??Date.now())+DUR*864e5;
+// proposta automática: 1 ou 2 por clube por janela, cada uma com horário sorteado dentro da janela
+function patSlotInfo(c,J,slot){
+  if(slot===1&&h01('pa2|'+c.id+'|'+J.id)>=0.45)return null;
+  const ini=J.iniMs??Date.now(),dur=Math.max(1,patFimMs(J)-ini),h=h01('pt'+slot+'|'+c.id+'|'+J.id);
+  return {slot,em:ini+Math.round((slot===0?0.03+0.42*h:0.42+0.50*h)*dur)};
+}
+const patCustoRescisao=(saldo,contrato)=>Math.round((contrato?.multaBase||0)+Math.max(0,saldo||0)*0.15);
+// negociação só de duração: chance depende da duração pedida; sorteio fixo por clube + patrocinador + janela
+function patChanceNeg(c,o,dur){
+  const b=PM[o.marcaId]||{p:2},orig=o.dur||1;dur=Math.round(dur);
+  if(dur===orig)return 100;
+  const delta=dur-orig;
+  const ch=delta<0?100-22*(-delta)-(b.p===1?10:0):100-30*delta-(b.p===1?12:0);
+  return Math.max(5,Math.min(100,Math.round(ch)));
+}
+const patTentativas=(c,J=janelaInfo())=>{const t=c?.patTent;return t&&t.janelaId===J.id?(t.n||0):0;};
+const patSondBloqueada=(c,b,J=janelaInfo())=>(c?.patSond||[]).find(x=>x.marcaId===b.id&&x.ate>J.idx)||null;
+const patOfertaDe=(c,id)=>(c?.patOfertas||[]).find(o=>o.id===id)||null;
+function patOfertaValida(c,id){
+  const o=patOfertaDe(c,id);
+  if(!o||patOfertaStatus(o)!=='pendente')throw new Error('Essa proposta de patrocínio não está mais ativa.');
+  return o;
+}
+async function addPatOferta(cid,of){
+  const ref=doc(db,'clubes',cid);
+  return runTransaction(db,async tx=>{
+    const sn=await tx.get(ref);if(!sn.exists())return false;
+    const d=sn.data(),atuais=d.patOfertas||[];
+    if(atuais.some(o=>o.id===of.id))return false;
+    const st=atuais.map(o=>({o,s:patOfertaStatus(o)}));
+    if(!of.renovacao&&st.filter(x=>x.s==='pendente').length>=PAT_CFG.maxPend)return false;
+    if(of.renovacao&&st.some(x=>x.o.renovacao&&x.s==='pendente'))return false;
+    const manter=atuais.filter(o=>o.janelaId===of.janelaId||patOfertaStatus(o)==='pendente');
+    tx.update(ref,{patOfertas:[...manter.slice(-11),of].slice(-12)});
+    return true;
+  });
+}
+// propostas automáticas (1–2 por clube sem contrato) + renovação perto do fim do contrato
+async function gerarPatrocinios(forcar){
+  const J=janelaInfo();
+  if(!J.aberta||!S.base||!Object.keys(S.clubes).length)return 0;
+  if(!forcar){if(!S._pronto)return 0;if(Date.now()-_patUlt<30000)return 0;_patUlt=Date.now();}
+  let n=0;
+  for(const c of Object.values(S.clubes)){
+    if(!c.dono)continue;
+    const ativo=patAtivo(c,J),ofs=[...(c.patOfertas||[])];
+    const pend=()=>ofs.filter(o=>patOfertaStatus(o)==='pendente').length;
+    try{
+      if(ativo){
+        // renovação: contrato de 2+ janelas, nas duas últimas janelas (nunca na janela em que foi assinado)
+        if(ativo.dur<2||J.idx<=ativo.ini||J.idx<ativo.fim-1||J.idx>ativo.fim)continue;
+        if(ofs.some(o=>o.renovacao&&patOfertaStatus(o)==='pendente'))continue;
+        const rid='pr|'+J.id+'|'+c.id+'|'+ativo.id;
+        if(ofs.some(o=>o.id===rid))continue;
+        const b=PM[ativo.marcaId];if(!b)continue;
+        const of={id:rid,janelaId:J.id,origem:'renovacao',renovacao:true,status:'pendente',criadoMs:Date.now(),valAteMs:Date.now()+PAT_CFG.validadeDias*864e5,tentativas:0,...patGerarOferta(c,b,ativo.tipo,J,'ren|'+rid)};
+        if(await addPatOferta(c.id,of)){ofs.push(of);n++;}
+        continue;
+      }
+      for(const slot of [0,1]){
+        if(pend()>=PAT_CFG.maxPend)break;
+        const info=patSlotInfo(c,J,slot);if(!info)continue;
+        if(!forcar&&Date.now()<info.em)continue;
+        const id='pa|'+J.id+'|'+c.id+'|s'+slot;
+        if(ofs.some(o=>o.id===id))continue;
+        const sond=c.patSond||[];
+        const bloq=new Set([...ofs.filter(o=>o.janelaId===J.id).map(o=>o.marcaId),...sond.filter(s=>s.ate>J.idx).map(s=>s.marcaId)]);
+        const cands=PAT.filter(b=>patTipoOferta(c,b,J)&&!bloq.has(b.id));
+        if(!cands.length)continue;
+        cands.sort((a,b)=>h01('pbo|'+a.id+'|'+c.id+'|'+J.id+'|s'+slot)-h01('pbo|'+b.id+'|'+c.id+'|'+J.id+'|s'+slot));
+        const b=cands[0],tipo=patTipoOferta(c,b,J);
+        const of={id,janelaId:J.id,origem:'auto',renovacao:false,status:'pendente',criadoMs:Date.now(),valAteMs:Date.now()+PAT_CFG.validadeDias*864e5,tentativas:0,...patGerarOferta(c,b,tipo,J,'s'+slot)};
+        if(await addPatOferta(c.id,of)){ofs.push(of);n++;}
+      }
+    }catch(e){console.warn('patrocínio',c.id,e);}
+  }
+  return n;
+}
+A.patAuto=async()=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  if(!janelaInfo().aberta)throw new Error('A janela está fechada.');
+  const n=await gerarPatrocinios(true);
+  toast(n?`${n} proposta(s) de patrocínio gerada(s).`:'Nenhuma proposta nova: as da janela já foram geradas ou os clubes já têm contrato.');
+};
+
+/* ---------- Patrocínio: visual ---------- */
+function patLogo(b,extra=''){
+  if(typeof b==='string')b=PM[b];
+  if(!b)return '';
+  const plate=b.plate||'#222733',sig=b.sig||String(b.nome||'').slice(0,3).toUpperCase();
+  return `<span class="pat-logo ${extra}" style="background:${plate}"><img src="patrocinadores/${encodeURIComponent(b.id)}.png" alt="${esc(b.nome)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="pat-badge" style="background:${b.cor||'#444'};color:${patCorTx(b.cor)}">${esc(sig)}</span></span>`;
+}
+function patCondTexto(o){
+  const ps=[];
+  if(o.vitoria)ps.push(`<b>${fmt(o.vitoria)}</b> por vitória`);
+  for(const m of o.marcos||[])ps.push(`<b>${fmt(m.v)}</b> ${PAT_MARCOS[m.k]||esc(m.k)}`);
+  return ps.join(' · ')||'—';
+}
+function patCardOferta(c,o,at,J){
+  const b=PM[o.marcaId]||{id:o.marcaId,nome:o.marca,seg:o.seg,cor:'#333'};
+  const podeAceitar=!at||(o.renovacao&&at.marcaId===o.marcaId);
+  const exp=o.valAteMs?new Date(o.valAteMs).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'';
+  const attrs=`data-m="${esc(o.marcaId)}" data-clube="${c.id}"`;
+  const acoes=!J.aberta?'<small class="mut" style="display:block;margin-top:6px">A janela está fechada.</small>':podeAceitar
+    ?`<div class="acts"><button class="ok" data-act="patAceitar" ${attrs} data-id="${esc(o.id)}">Aceitar</button><button class="sec" data-act="patNegociar" ${attrs} data-id="${esc(o.id)}">Negociar duração</button><button class="bad" data-act="patRecusar" ${attrs} data-id="${esc(o.id)}">Recusar</button></div>`
+    :`<div class="acts"><button class="bad" data-act="patRecusar" ${attrs} data-id="${esc(o.id)}">Recusar</button></div><small class="mut" style="display:block;margin-top:6px">Você já tem patrocínio ativo — só pode aceitar uma proposta${o.renovacao?'':' (esta não é de renovação)'}.</small>`;
+  return `<div class="pat-oferta" data-oferta="${esc(o.id)}" data-marca="${esc(o.marcaId)}">
+    <div class="pat-head">${patLogo(b)}<div class="pl"><b>${esc(o.marca)} <span class="selo ${o.tipo}">${PAT_TIPO[o.tipo]}</span>${b.m18?' <span class="tag p18">18+</span>':''}${o.renovacao?' <span class="tag">renovação</span>':''}</b><small>${esc(o.seg||b.seg)} · ${o.dur} janela(s) ${o.renovacao?'· renovação':'· proposta'}${exp?' até '+exp:''}</small></div></div>
+    <div class="pat-cond">${patCondTexto(o)}<br><span class="mut">Multa rescisória: ${fmt(o.multaBase)} + 15% do saldo do clube</span></div>
+    ${acoes}
+  </div>`;
+}
+function blocoPatrocinio(c,J){
+  const at=patAtivo(c,J),dono=clubeMeu(c.id),ofertas=dono?patPendentes(c):[];
+  let html=`<div class="sec-t">Patrocínio</div><div class="card pat-card">`;
+  if(at){
+    const b=PM[at.marcaId]||{id:at.marcaId,nome:at.marca,seg:at.seg,cor:'#333'};
+    html+=`<div class="pat-head">${patLogo(b)}<div class="pl"><b>${esc(at.marca)} <span class="selo ${at.tipo}">${PAT_TIPO[at.tipo]}</span>${b.m18?' <span class="tag p18">18+</span>':''}</b><small>${esc(at.seg||b.seg)} · ${at.dur} janela(s) · até ${idxLabel(at.fim)}</small></div><button class="sec" data-act="patDetalhes" data-clube="${c.id}">Ver detalhes</button></div>
+    <div class="pat-cond">${patCondTexto(at)}</div>`;
+    if(dono&&at.dur>=2&&J.idx>=at.fim-1)html+=`<small class="mut" style="display:block;margin-top:6px">Contrato perto do fim: a renovação chega como proposta${ofertas.some(o=>o.renovacao)?' (veja abaixo)':''}.</small>`;
+    if(!dono)html+=`<small class="mut" style="display:block;margin-top:6px">Quem decide renovação ou rescisão é o dono do clube.</small>`;
+  }else{
+    const ult=(c.patHist||[]).slice(-1)[0];
+    const ant=ult&&ult.marca?` Último: ${esc(ult.marca)} (até ${idxLabel(ult.fim)}${ult.motivo==='rescisao'?' · rescindido':''}).`:'';
+    html+=`<div class="pat-head pat-vazio"><span class="pat-logo vazio">—</span><div class="pl"><b>Sem patrocinador</b><small>${c.dono?'Nenhuma marca patrocina este clube agora.':'Clubes sem dono não têm patrocínio.'}${ant}</small></div></div>`;
+    if(dono)html+=`<div class="acts"><button class="ok" data-act="patBuscar" data-clube="${c.id}" ${J.aberta?'':'disabled'}>Buscar patrocinador</button></div>${J.aberta?`<small class="mut" style="display:block;margin-top:6px">Sondagens nesta janela: <b>${patTentativas(c,J)}/${PAT_CFG.tentativas}</b>. Cada marca sondada só pode ser sondada de novo depois de 1–2 janelas.</small>`:'<small class="mut" style="display:block;margin-top:6px">A janela está fechada.</small>'}`;
+  }
+  html+=`</div>`;
+  if(dono&&ofertas.length){
+    html+=`<div class="sec-t">Propostas de patrocínio (${ofertas.length})</div><div class="card">${ofertas.map(o=>patCardOferta(c,o,at,J)).join('')}</div>`;
+  }else if(dono&&!at){
+    html+=`<div class="sec-t">Propostas de patrocínio</div><div class="card"><div class="empty">Nenhuma proposta agora. As marcas também procuram o clube sozinhas durante a janela.</div></div>`;
+  }
+  return html;
+}
+function renderPatList(){
+  const box=$('#pb-list');if(!box)return;
+  const c=(PATF.vista&&PATF.vista.id===PATF.clube)?PATF.vista:S.clubes[PATF.clube];if(!c)return;
+  const J=janelaInfo(),ativo=patAtivo(c,J),tents=patTentativas(c,J),rest=PAT_CFG.tentativas-tents;
+  const cnt=$('#pb-cnt');if(cnt)cnt.textContent=tents+'/'+PAT_CFG.tentativas;
+  const q=norm(PATF.q),seg=PATF.seg,ofs=c.patOfertas||[];
+  const L=PAT.filter(b=>(!seg||b.seg===seg)&&(!q||norm(b.nome+' '+b.seg).includes(q)));
+  box.innerHTML=L.map(b=>{
+    const blq=patSondBloqueada(c,b,J),pend=ofs.find(o=>o.marcaId===b.id&&patOfertaStatus(o)==='pendente'),jaJan=ofs.find(o=>o.marcaId===b.id&&o.janelaId===J.id);
+    let acao;
+    if(pend)acao='<span class="tag aplicada">proposta pendente</span>';
+    else if(blq)acao=`<span class="tag">sondada · volta em ${idxLabel(blq.ate)}</span>`;
+    else if(jaJan)acao='<span class="tag">já propôs nesta janela</span>';
+    else if(ativo||rest<=0)acao='<button class="sec" disabled>Sondar</button>';
+    else acao=`<button class="ok" data-act="patSondar" data-m="${b.id}">Sondar</button>`;
+    return `<div class="pickrow" data-marca="${b.id}">${patLogo(b)}<span class="pl"><b>${esc(b.nome)}${b.m18?' <span class="tag p18">18+</span>':''}</b><small>${esc(b.seg)}${b.p===1?' · marca top':b.p===3?' · marca popular':''}</small></span>${acao}</div>`;
+  }).join('')||'<div class="empty">Nenhuma marca encontrada.</div>';
+}
+function renderPatBonus(){
+  const box=$('#pr-bonus');if(!box)return;
+  if(S.pessoa!=='neno'){box.innerHTML='';return;}
+  const clube=S.clubes[S.f.premioClube],J=janelaInfo();
+  if(!clube||!janelaInfo().aberta){box.innerHTML='';return;}
+  const at=patAtivo(clube,J);
+  if(!at){box.innerHTML='<div class="sec-t" style="margin-top:12px">Bônus de patrocínio</div><div class="mut">O clube escolhido não tem patrocínio ativo nesta janela.</div>';return;}
+  const camp=S.f.premioCamp&&S.camps.some(x=>x.id===S.f.premioCamp)?S.f.premioCamp:'';
+  const cpn=camp?S.camps.find(x=>x.id===camp):null;
+  const pagos=S.premios||[];
+  const preV='v|'+clube.id+'|'+J.id+'|';
+  const nV=pagos.filter(x=>x.pat&&String(x.pat.chave||'').startsWith(preV)).length;
+  const chaveM=k=>'m|'+clube.id+'|'+k+'|'+J.id+'|'+(camp||'-');
+  let h=`<div class="sec-t" style="margin-top:12px">Bônus de patrocínio · ${esc(at.marca)} <span class="selo ${at.tipo}">${PAT_TIPO[at.tipo]}</span></div><div class="pat-bonus" data-clube="${clube.id}">`;
+  if(at.vitoria)h+=`<div class="crow"><div class="pl"><b>Por vitória · ${fmt(at.vitoria)}</b><small>Pagas nesta janela: ${nV} · repetível</small></div><button class="ok" data-act="patBonus" data-clube="${clube.id}" data-cond="vitoria">Pagar vitória</button></div>`;
+  for(const m of at.marcos||[]){
+    const pago=pagos.find(x=>x.pat&&x.pat.chave===chaveM(m.k));
+    h+=`<div class="crow"><div class="pl"><b>${PAT_MARCOS[m.k]||esc(m.k)} · ${fmt(m.v)}</b><small>Uma vez por janela${cpn?' e campeonato ('+esc(cpn.nome)+')':''}${pago?' · pago em '+dt(pago.em):''}</small></div>${pago?'<span class="tag aplicada">pago nesta janela</span>':`<button class="ok" data-act="patBonus" data-clube="${clube.id}" data-cond="${m.k}">Pagar ${fmt(m.v)}</button>`}</div>`;
+  }
+  h+=`<small class="mut">O bônus entra como verba no saldo do clube na hora. Para mudar o campeonato do marco, troque o campeonato no item 1 acima.</small></div>`;
+  box.innerHTML=h;
+}
+
+/* ---------- Patrocínio: ações ---------- */
+A.patBuscar=({clube})=>{
+  const c=S.clubes[clube||S.f.verClube];if(!c)return;
+  if(!clubeMeu(c.id))throw new Error('Só o dono do clube busca patrocinador.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const at=patAtivo(c,J);if(at)throw new Error(`Você já tem patrocínio ativo com ${at.marca} até ${idxLabel(at.fim)}.`);
+  PATF={q:'',seg:'',clube:c.id,vista:null};
+  modal(`<h3>Buscar patrocinador</h3><small>${esc(c.nome)} · ${fmt(c.saldo||0)} · sondagens nesta janela: <b id="pb-cnt">${patTentativas(c,J)}/${PAT_CFG.tentativas}</b></small>
+    <input id="pb-q" placeholder="Buscar marca…" autocomplete="off" style="margin-top:8px">
+    <select id="pb-seg" style="margin-top:8px"><option value="">Todos os segmentos</option>${PAT_SEGS.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
+    <div id="pb-list" class="picklist" style="max-height:46vh"></div>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Fechar</button></div>`);
+  renderPatList();
+  setTimeout(()=>$('#pb-q')?.focus(),50);
+};
+A.patSondar=async({m})=>{
+  const b=PM[m];if(!b)throw new Error('Marca inválida.');
+  const c0=S.clubes[PATF.clube||S.f.verClube];if(!c0)throw new Error('Clube inválido.');
+  if(!clubeMeu(c0.id))throw new Error('Só o dono do clube sonda marcas.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const ref=doc(db,'clubes',c0.id);let res=null;
+  await runTransaction(db,async tx=>{
+    const sn=await tx.get(ref);if(!sn.exists())throw new Error('Clube não encontrado.');
+    const d={id:c0.id,...sn.data()};
+    const at=patAtivo(d,J);if(at)throw new Error(`Você já tem patrocínio ativo com ${at.marca} até ${idxLabel(at.fim)}.`);
+    const sond=d.patSond||[];
+    if(sond.some(x=>x.marcaId===b.id&&x.ate>J.idx))throw new Error(`${b.nome} já foi sondada nesta janela ou está em carência.`);
+    const tents=(d.patTent&&d.patTent.janelaId===J.id)?(d.patTent.n||0):0;
+    if(tents>=PAT_CFG.tentativas)throw new Error(`Limite de ${PAT_CFG.tentativas} sondagens por janela atingido.`);
+    const ofs=d.patOfertas||[];
+    if(ofs.some(o=>o.marcaId===b.id&&patOfertaStatus(o)==='pendente'))throw new Error(`${b.nome} já tem proposta pendente.`);
+    if(ofs.some(o=>o.marcaId===b.id&&o.janelaId===J.id))throw new Error(`${b.nome} já fez uma proposta nesta janela.`);
+    const r=patChanceBusca(d,b,J),cd=b.p===1?2:1;
+    const sd={marcaId:b.id,idx:J.idx,janelaId:J.id,ate:J.idx+cd,ok:r.ok,ch:r.ch,em:Date.now()};
+    const upd={patSond:[...sond.filter(x=>x.ate>J.idx),sd],patTent:{janelaId:J.id,n:tents+1}};
+    let of=null;
+    if(r.ok){
+      const id='pb|'+J.id+'|'+c0.id+'|'+b.id;
+      if(!ofs.some(o=>o.id===id)){
+        of={id,janelaId:J.id,origem:'busca',renovacao:false,status:'pendente',criadoMs:Date.now(),valAteMs:Date.now()+PAT_CFG.validadeDias*864e5,tentativas:0,...patGerarOferta(d,b,r.tipo,J,'busca')};
+        upd.patOfertas=[...ofs.filter(o=>o.janelaId===J.id||patOfertaStatus(o)==='pendente').slice(-11),of].slice(-12);
+      }
+    }
+    tx.update(ref,upd);
+    res={ok:r.ok&&!!of,of,ch:r.ch,tipo:r.tipo,upd,base:d};
+  });
+  if(res.ok){
+    PATF={q:'',seg:'',clube:'',vista:null};
+    fechar();
+    toast(`${b.nome} enviou uma proposta de patrocínio (${PAT_TIPO[res.tipo]})!`);
+  }else{
+    PATF.vista={...res.base,id:c0.id,...res.upd,patOfertas:res.upd.patOfertas||res.base.patOfertas||[]};
+    renderPatList();
+    toast(`${b.nome}: sem interesse nesta janela.`);
+  }
+};
+A.patAceitar=async({id})=>{
+  const c=meusClubes().find(x=>patOfertaDe(x,id));if(!c)throw new Error('Proposta não encontrada no seu clube.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const ref=doc(db,'clubes',c.id);let res=null;
+  await runTransaction(db,async tx=>{
+    const sn=await tx.get(ref);if(!sn.exists())throw new Error('Clube não encontrado.');
+    const d=sn.data(),o=patOfertaValida(d,id),at=patAtivo(d,J);
+    if(at&&!(o.renovacao&&at.marcaId===o.marcaId))throw new Error(`Você já tem patrocínio ativo com ${at.marca} até ${idxLabel(at.fim)}. Só é possível aceitar uma proposta por vez.`);
+    const agora=Date.now(),ren=!!(at&&o.renovacao&&at.marcaId===o.marcaId);
+    // renovação emenda no contrato atual: mantém o início e soma a nova duração a partir desta janela
+    const contrato={id:o.id,marcaId:o.marcaId,marca:o.marca,seg:o.seg,tipo:o.tipo,dur:o.dur,ini:ren?at.ini:J.idx,fim:J.idx+o.dur-1,multaBase:o.multaBase,vitoria:o.vitoria||null,marcos:o.marcos||[],origem:o.origem,renovacao:!!o.renovacao,criadoMs:agora};
+    const hist=[...(d.patHist||[])];
+    if(at)hist.push({marcaId:at.marcaId,marca:at.marca,tipo:at.tipo,ini:at.ini,fim:at.fim,motivo:'renovacao',em:agora});
+    const ofertas=(d.patOfertas||[]).map(x=>x.id===id?{...x,status:'aceita',aceitaMs:agora}:x);
+    tx.update(ref,{patrocinio:contrato,patOfertas:ofertas,patHist:hist.slice(-10)});
+    res={contrato,renovacao:!!at};
+  });
+  toast(res.renovacao?`Patrocínio renovado com ${res.contrato.marca} por ${res.contrato.dur} janela(s).`:`Patrocínio fechado: ${res.contrato.marca} (${PAT_TIPO[res.contrato.tipo]}) por ${res.contrato.dur} janela(s).`);
+};
+A.patRecusar=async({id})=>{
+  const c=meusClubes().find(x=>patOfertaDe(x,id));if(!c)throw new Error('Proposta não encontrada no seu clube.');
+  const ref=doc(db,'clubes',c.id);
+  await runTransaction(db,async tx=>{
+    const sn=await tx.get(ref);if(!sn.exists())throw new Error('Clube não encontrado.');
+    const d=sn.data();patOfertaValida(d,id);
+    tx.update(ref,{patOfertas:(d.patOfertas||[]).map(x=>x.id===id?{...x,status:'recusada',fechadoMs:Date.now()}:x)});
+  });
+  toast('Proposta de patrocínio recusada.');
+};
+A.patNegociar=({id})=>{
+  const c=meusClubes().find(x=>patOfertaDe(x,id));if(!c)throw new Error('Proposta não encontrada no seu clube.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const o=patOfertaValida(c,id),t=o.tentativas||0;
+  if(t>=PAT_CFG.negociacoes)throw new Error('Limite de negociações desta proposta atingido.');
+  const opts=[];for(let d=1;d<=PAT_CFG.maxDur;d++)opts.push(`<option value="${d}" ${d===o.dur?'selected':''}>${d} janela(s)</option>`);
+  modal(`<h3>Negociar duração · ${esc(o.marca)}</h3><small><span class="selo ${o.tipo}">${PAT_TIPO[o.tipo]}</span> · proposta atual de ${o.dur} janela(s)${o.renovacao?' · renovação':''} · tentativas: ${t}/${PAT_CFG.negociacoes}</small>
+    <label>Duração desejada (janelas)</label><select id="pn-dur">${opts.join('')}</select>
+    <div id="pn-bar"></div>
+    <small>Bônus e multa continuam os mesmos; só a duração do contrato muda. O sorteio é fixo por clube + patrocinador + janela (tentar de novo não muda o resultado).</small>
+    <div class="acts"><button class="sec" data-act="fechar" style="flex:1">Cancelar</button><button class="ok" data-act="patNegociarOk" data-id="${esc(id)}" style="flex:1">Propor</button></div>`);
+  const bar=()=>{
+    const d=+$('#pn-dur').value,ch=patChanceNeg(c,o,d),cor=ch<30?'#e5534b':ch<70?'#e0a030':'#3fb950';
+    $('#pn-bar').innerHTML=`<div class="bar"><i style="width:${ch}%;background:${cor}"></i></div><small>Taxa de aceitação para ${d} janela(s): <b>${ch}%</b>${d===o.dur?' (duração atual da proposta)':''}</small>`;
+  };
+  $('#pn-dur').addEventListener('change',bar);bar();
+};
+A.patNegociarOk=async({id})=>{
+  const c=meusClubes().find(x=>patOfertaDe(x,id));if(!c)throw new Error('Proposta não encontrada no seu clube.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const dur=Math.max(1,Math.min(PAT_CFG.maxDur,Math.round(+$('#pn-dur').value||0)));
+  const ref=doc(db,'clubes',c.id);let res=null;
+  await runTransaction(db,async tx=>{
+    const sn=await tx.get(ref);if(!sn.exists())throw new Error('Clube não encontrado.');
+    const d=sn.data(),o=patOfertaValida(d,id),t=o.tentativas||0;
+    if(t>=PAT_CFG.negociacoes)throw new Error('Limite de negociações desta proposta atingido.');
+    if(dur===o.dur)throw new Error(`A proposta já tem ${dur} janela(s). Escolha outra duração.`);
+    const ch=patChanceNeg(d,o,dur),roll=h01('pn|'+c.id+'|'+o.marcaId+'|'+J.id)*100,ok=roll<ch;
+    const lista=(d.patOfertas||[]).map(x=>x.id!==id?x:(ok?{...x,dur,tentativas:t+1,negociadaMs:Date.now()}:{...x,tentativas:t+1}));
+    tx.update(ref,{patOfertas:lista});
+    res={ok,ch,dur,orig:o.dur,roll,marca:o.marca};
+  });
+  if(res.ok){fechar();toast(`Duração aceita: ${res.marca} agora oferece ${res.dur} janela(s).`);}
+  else throw new Error(`${res.marca} recusou ${res.dur} janela(s) (aceitação ${res.ch}%). A proposta continua de ${res.orig} janela(s).`);
+};
+A.patDetalhes=({clube})=>{
+  const c=S.clubes[clube||S.f.verClube];const at=patAtivo(c);if(!at)throw new Error('Esse clube não tem patrocínio ativo.');
+  const b=PM[at.marcaId]||{id:at.marcaId,nome:at.marca,seg:at.seg,cor:'#333'};
+  const dono=clubeMeu(c.id),multa=dono?patCustoRescisao(c.saldo||0,at):null;
+  modal(`<h3>Patrocínio · ${esc(at.marca)}</h3>
+    <div class="pat-head">${patLogo(b)}<div class="pl"><b>${esc(at.marca)} <span class="selo ${at.tipo}">${PAT_TIPO[at.tipo]}</span>${b.m18?' <span class="tag p18">18+</span>':''}</b><small>${esc(at.seg||b.seg)} · ${esc(c.nome)}</small></div></div>
+    <div class="sec-t">Contrato</div>
+    <div class="mut">Janelas: <b>${idxLabel(at.ini)} a ${idxLabel(at.fim)}</b> (${at.dur} janela(s))</div>
+    <div class="sec-t">Condições (só bônus, sem cota fixa)</div>
+    <ul class="pat-ul">${at.vitoria?`<li><b>${fmt(at.vitoria)}</b> por vitória (repetível)</li>`:''}${(at.marcos||[]).map(m=>`<li><b>${fmt(m.v)}</b> · ${PAT_MARCOS[m.k]||esc(m.k)} (uma vez por janela/campeonato)</li>`).join('')}</ul>
+    <div class="sec-t">Multa rescisória</div>
+    <div class="mut">Base do contrato <b>${fmt(at.multaBase)}</b> + 15% do saldo do clube no momento da rescisão.${dono?` Hoje: <b>${fmt(multa)}</b>.`:''}</div>
+    <div class="acts">${dono?`<button class="bad" data-act="patRescindir" data-clube="${c.id}" style="flex:1">Rescindir contrato</button>`:''}<button class="sec" data-act="fechar" style="flex:1">Fechar</button></div>`);
+};
+A.patRescindir=async({clube})=>{
+  const c0=S.clubes[clube];if(!c0||!clubeMeu(clube))throw new Error('Só o dono do clube rescinde o contrato.');
+  const at0=patAtivo(c0);if(!at0)throw new Error('Esse clube não tem patrocínio ativo.');
+  if(!confirm(`Rescindir o patrocínio com ${at0.marca}? Multa: ${fmt(at0.multaBase)} + 15% do saldo = ${fmt(patCustoRescisao(c0.saldo||0,at0))}.`))return;
+  const ref=doc(db,'clubes',clube),J=janelaInfo();let pago=0;
+  await runTransaction(db,async tx=>{
+    const sn=await tx.get(ref);if(!sn.exists())throw new Error('Clube não encontrado.');
+    const d=sn.data(),at=patAtivo(d,J);if(!at)throw new Error('Esse clube não tem patrocínio ativo.');
+    const saldo=d.saldo||0,multa=patCustoRescisao(saldo,at);
+    if(saldo<multa)throw new Error(`Saldo insuficiente para a multa de ${fmt(multa)}.`);
+    pago=multa;
+    const hist=[...(d.patHist||[]),{marcaId:at.marcaId,marca:at.marca,tipo:at.tipo,ini:at.ini,fim:at.fim,motivo:'rescisao',multa,em:Date.now()}].slice(-10);
+    // a marca rescindida também entra em carência e não pode ser sondada de novo na mesma janela
+    const bm=PM[at.marcaId],sond=[...(d.patSond||[]).filter(x=>x.ate>J.idx),{marcaId:at.marcaId,idx:J.idx,janelaId:J.id,ate:J.idx+(bm&&bm.p===1?2:1),ok:true,ch:100,em:Date.now()}];
+    tx.update(ref,{saldo:saldo-multa,patrocinio:null,patHist:hist,patSond:sond});
+  });
+  fechar();toast(`Contrato rescindido. Multa paga: ${fmt(pago)}.`);
+};
+A.patBonus=async({clube,cond})=>{
+  if(S.pessoa!=='neno')throw new Error('Só o admin.');
+  const J=janelaInfo();if(!J.aberta)throw new Error('A janela está fechada.');
+  const c=S.clubes[clube];if(!c)throw new Error('Clube inválido.');
+  const at=patAtivo(c,J);if(!at)throw new Error('Esse clube não tem patrocínio ativo nesta janela.');
+  const camp=S.f.premioCamp&&S.camps.some(x=>x.id===S.f.premioCamp)?S.f.premioCamp:'';
+  const pagos=S.premios||[];
+  let val=0,desc='',chave='';
+  if(cond==='vitoria'){
+    if(!at.vitoria)throw new Error('Esse contrato não tem bônus por vitória.');
+    const pre='v|'+c.id+'|'+J.id+'|';
+    const n=pagos.filter(x=>x.pat&&String(x.pat.chave||'').startsWith(pre)).length;
+    val=at.vitoria;chave=pre+(n+1);desc=`Patrocínio ${at.marca} · bônus por vitória #${n+1}`;
+  }else{
+    const m=(at.marcos||[]).find(x=>x.k===cond);if(!m)throw new Error('Esse contrato não tem esse bônus.');
+    chave='m|'+c.id+'|'+cond+'|'+J.id+'|'+(camp||'-');
+    const cpn=camp?S.camps.find(x=>x.id===camp):null;
+    val=m.v;desc=`Patrocínio ${at.marca} · ${PAT_MARCOS[cond]||cond}${cpn?' · '+cpn.nome:''}`;
+  }
+  // id determinístico do lançamento: impede pagar o mesmo marco duas vezes (ex.: dois toques seguidos)
+  const pid='pat_'+chave.replace(/[^A-Za-z0-9_-]/g,'_');
+  const cref=doc(db,'clubes',c.id),pref=doc(db,'premios',pid);
+  await runTransaction(db,async tx=>{
+    const cs=await tx.get(cref),ps=await tx.get(pref);
+    if(ps.exists())throw new Error('Esse bônus já foi pago nesta janela'+(camp?' para esse campeonato':'')+'.');
+    const at2=patAtivo(cs.data(),J);if(!at2)throw new Error('Esse clube não tem patrocínio ativo nesta janela.');
+    tx.update(cref,{saldo:(cs.data().saldo||0)+Math.round(val)});
+    tx.set(pref,{clubeId:c.id,campeonatoId:camp||null,fase:null,valor:Math.round(val),descricao:desc,em:Date.now(),pat:{marcaId:at2.marcaId,marca:at2.marca,tipo:at2.tipo,cond,chave,contratoId:at2.id,janelaId:J.id,janelaIdx:J.idx}});
+  });
+  toast(`Bônus de patrocínio: ${fmt(val)} creditado em ${c.nome}.`);
 };
 
 /* ============ Eventos ============ */
@@ -1921,6 +2444,10 @@ document.addEventListener('input',e=>{
   if(el.id==='pick-q'){PICK.q=el.value;PICK.lim=50;renderPickList();return;}
   if(el.id==='adm-clube-q'){S.f.admQ=el.value;S.f.admLim=30;renderAdmClubes();return;}
   if(el.id==='pr-desc')delete el.dataset.auto;
+  if(el.id==='pb-q'){PATF.q=el.value;renderPatList();}
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='pb-seg'){PATF.seg=e.target.value;renderPatList();}
 });
 function dicaValor(el){
   let h=el.nextElementSibling;
@@ -1982,11 +2509,11 @@ async function iniciar(){
     const k=porEmail(u.email);
     if(!k){signOut(auth);return;}
     S.pessoa=k;S.tab='mercado';
-    shell();ouvir();S._pronto=0;setTimeout(()=>{S._pronto=1;gerarOfertasBots().catch(console.error);},6000);
+    shell();ouvir();S._pronto=0;setTimeout(()=>{S._pronto=1;gerarOfertasBots().catch(console.error);gerarPatrocinios().catch(console.error);},6000);
   });
 }
 iniciar();
-setInterval(()=>{if(S.pessoa){chrome();gerarOfertasBots().catch(()=>{});}},60000);
+setInterval(()=>{if(S.pessoa){chrome();gerarOfertasBots().catch(()=>{});gerarPatrocinios().catch(()=>{});}},60000);
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(err=>console.warn('Service worker não registrado:',err));});
 }
